@@ -272,6 +272,11 @@ components:
           type: boolean
           description: Enable reporting of detailed usage statistics
 
+        bitmapCacheSize:
+          type: string
+          enum: ['off', 'low', 'medium', 'high']
+          description: Size of the cache of button bitmaps, so that Companion only has to send each one once. The cache grows with the number and resolution of the buttons on the connected surfaces
+
         httpEnabled:
           type: boolean
           description: Enable the HTTP api. This is readonly in the HTTP api
@@ -286,6 +291,7 @@ components:
         - installationName
         - mdnsEnabled
         - detailedUsageEnabled
+        - bitmapCacheSize
         - httpEnabled
         - httpPort
 
@@ -316,6 +322,11 @@ components:
         detailedUsageEnabled:
           type: boolean
           description: Enable reporting of detailed usage statistics
+
+        bitmapCacheSize:
+          type: string
+          enum: ['off', 'low', 'medium', 'high']
+          description: Size of the cache of button bitmaps, so that Companion only has to send each one once. The cache grows with the number and resolution of the buttons on the connected surfaces
 
     UpdateInfo:
       oneOf:

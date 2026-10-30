@@ -53,6 +53,7 @@ export function compileConfig(appConfig: Conf<SatelliteConfig>): ApiConfigData {
 		mdnsEnabled: appConfig.get('mdnsEnabled'),
 
 		detailedUsageEnabled: appConfig.get('detailedUsageEnabled'),
+		bitmapCacheSize: appConfig.get('bitmapCacheSize'),
 	}
 }
 
@@ -70,6 +71,7 @@ export function updateConfig(appConfig: SatelliteConfigInstance, newConfig: ApiC
 
 	if (newConfig.detailedUsageEnabled !== undefined)
 		appConfig.set('detailedUsageEnabled', newConfig.detailedUsageEnabled)
+	if (newConfig.bitmapCacheSize !== undefined) appConfig.set('bitmapCacheSize', newConfig.bitmapCacheSize)
 }
 
 export function updateSurfacePluginsEnabledConfig(
