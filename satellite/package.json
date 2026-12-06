@@ -36,7 +36,7 @@
 		"@julusian/image-rs": "^2.5.0",
 		"@julusian/segfault-raub": "^2.3.3",
 		"@koa/router": "^15.7.1",
-		"@napi-rs/canvas": "^1.0.11",
+		"@napi-rs/canvas": "^1.2.1",
 		"conf": "^16.0.0",
 		"debounce-fn": "^7.0.0",
 		"electron-store": "^12.0.0",
