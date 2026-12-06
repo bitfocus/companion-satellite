@@ -16,7 +16,10 @@ const SERVICE_TYPES: { type: string; legacy: boolean }[] = [
 
 export class MdnsAnnouncer {
 	readonly #appConfig: Conf<SatelliteConfig>
-	readonly #bonjour = new Bonjour()
+	// Without an error callback, a socket error is thrown and failed sends are silently dropped
+	readonly #bonjour = new Bonjour({}, (err: unknown) => {
+		console.error('mdns error', err)
+	})
 
 	#bonjourServices: Service[] = []
 
@@ -51,24 +54,26 @@ export class MdnsAnnouncer {
 
 		for (const { type, legacy } of SERVICE_TYPES) {
 			try {
-				this.#bonjourServices.push(
-					this.#bonjour.publish(
-						{
-							name: installationName,
-							type,
-							protocol: 'tcp',
-							port: restPort || 9999,
-							txt: {
-								restEnabled: restEnabled,
-							},
-							ttl: 150,
-							allowInvalidType: legacy,
+				const service = this.#bonjour.publish(
+					{
+						name: installationName,
+						type,
+						protocol: 'tcp',
+						port: restPort || 9999,
+						txt: {
+							restEnabled: restEnabled,
 						},
-						{
-							announceOnInterval: 60 * 1000,
-						},
-					),
+						ttl: 150,
+						allowInvalidType: legacy,
+					},
+					{
+						announceOnInterval: 60 * 1000,
+					},
 				)
+				service.on('rename', (newName: string) => {
+					console.warn(`mdns name "${installationName}" for ${type} is taken, announcing as "${newName}"`)
+				})
+				this.#bonjourServices.push(service)
 			} catch (e) {
 				console.error(`Failed to setup mdns publisher for ${type}`, e)
 			}
