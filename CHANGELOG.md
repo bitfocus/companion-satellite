@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file. See [Convential Commits](https://www.conventionalcommits.org/en/v1.0.0/#specification) for commit guidelines.
 
+## [3.9.0](https://github.com/bitfocus/companion-satellite/compare/v3.8.0...v3.9.0) (2026-12-06)
+
+
+### Features
+
+* support control events and surface appearance ([4da3ad9](https://github.com/bitfocus/companion-satellite/commit/4da3ad969d32716aa53db232d5b27cef7f2a8846))
+
+
+### Bug Fixes
+
+* draw text with a bundled font rather than the system default ([f9fd67d](https://github.com/bitfocus/companion-satellite/commit/f9fd67d06c1a4f10b843dc7ff711c4f35c640ad7))
+* update @julusian/bonjour-service to 1.6.0 ([ee10dd1](https://github.com/bitfocus/companion-satellite/commit/ee10dd1a37594abb7eb8f79f172bfda534c4364f))
+
 ## [3.8.0](https://github.com/bitfocus/companion-satellite/compare/v3.7.0...v3.8.0) (2026-11-13)
 
 
