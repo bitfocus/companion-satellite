@@ -4,6 +4,7 @@ import * as imageRs from '@julusian/image-rs'
 import { networkInterfaces } from 'os'
 import type { HostCardGenerator } from '@companion-surface/host'
 import { uint8ArrayToBuffer } from './lib.js'
+import { sansFont } from './fonts.js'
 
 export class CardGenerator implements HostCardGenerator {
 	private iconImage: Image | undefined
@@ -52,7 +53,7 @@ export class CardGenerator implements HostCardGenerator {
 		)
 
 		// draw text
-		context2d.font = `normal normal normal ${12}px sans-serif`
+		context2d.font = sansFont(12)
 		context2d.textAlign = 'left'
 		context2d.fillStyle = '#ffffff'
 
@@ -105,7 +106,7 @@ export class CardGenerator implements HostCardGenerator {
 		)
 
 		// draw text
-		context2d.font = `normal normal normal ${12}px sans-serif`
+		context2d.font = sansFont(12)
 		context2d.textAlign = 'left'
 		context2d.fillStyle = '#ffffff'
 
