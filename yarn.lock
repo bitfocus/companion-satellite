@@ -400,12 +400,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@companion-app/satellite-protocol@npm:^0.3.0":
-  version: 0.3.0
-  resolution: "@companion-app/satellite-protocol@npm:0.3.0"
+"@companion-app/satellite-protocol@npm:^0.3.1":
+  version: 0.3.1
+  resolution: "@companion-app/satellite-protocol@npm:0.3.1"
   dependencies:
     zod: "npm:^4.6.7"
-  checksum: 10c0/8d89e7147e2558ae68dc471ffd16a6f294595d4d540f5bce83a9674135047106618d24d489f0cd948d64eb7f04a48e31469f356b23af35d20c5284be9219563c
+  checksum: 10c0/bfca177fff338a69357b4109ec1ae26c57d918fe0afd7bde78f262d2ff41a9fc055dec8f65fefaac617f7c9dbb4ce57b83bdac337c8baf27a33f6e5110dc8173
   languageName: node
   linkType: hard
 
@@ -8129,7 +8129,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "satellite@workspace:satellite"
   dependencies:
-    "@companion-app/satellite-protocol": "npm:^0.3.0"
+    "@companion-app/satellite-protocol": "npm:^0.3.1"
     "@companion-surface/host": "npm:^1.5.0"
     "@julusian/bonjour-service": "npm:^1.6.0"
     "@julusian/image-rs": "npm:^2.5.0"

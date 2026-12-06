@@ -22,10 +22,15 @@ import {
 	decodeSatelliteVariableValue,
 	encodeSatelliteVariableValue,
 	parseSatelliteVariableEncoding,
+	parseSatelliteControlEvent,
 	type ParsedParams,
 	type SatelliteMessageArgs,
 } from '@companion-app/satellite-protocol/codec'
-import { MAX_LINE_LENGTH } from '@companion-app/satellite-protocol/constants'
+import {
+	MAX_LINE_LENGTH,
+	SATELLITE_CONTROL_EVENTS,
+	type SatelliteControlEvent,
+} from '@companion-app/satellite-protocol/constants'
 import { getSatelliteFeatures, isApiVersionAtLeast } from '@companion-app/satellite-protocol/versions'
 import { stripUnsupportedManifestFeatures } from '../translateSchema.js'
 import type { GridSize } from '@companion-surface/host'
@@ -37,10 +42,6 @@ const RECONNECT_DELAY = 1000
 const RECONNECT_DELAY_UNSUPPORTED = 30000
 
 const MINIMUM_PROTOCOL_VERSION = '1.7.0' // Companion 3.4
-
-/** The CONTROL-EVENT types satellite can pass on to a surface */
-export type CompanionSatelliteControlEvent = 'press' | 'hold'
-const CONTROL_EVENTS: readonly CompanionSatelliteControlEvent[] = ['press', 'hold']
 
 // Compressed bitmap encodings we can decode (via @julusian/image-rs), in order of preference.
 // Companion advertises which it can stream via the CAPS `BITMAP_FORMATS` field (API v1.12+).
@@ -124,7 +125,7 @@ export type CompanionSatelliteClientEvents = {
 			deviceId: string
 			keyIndex: number | undefined
 			controlId: string | undefined
-			event: CompanionSatelliteControlEvent
+			event: SatelliteControlEvent
 		},
 	]
 }
@@ -663,7 +664,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		}
 
 		// Unrecognised events must be ignored, so that newer versions of Companion can add more
-		const event = CONTROL_EVENTS.find((e) => e === params.EVENT)
+		const event = parseSatelliteControlEvent(params.EVENT)
 		if (!event) return
 
 		let keyIndex: number | undefined
@@ -919,7 +920,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 				PINCODE_LOCK: 'FULL',
 				// CONTROL_EVENTS asks for CONTROL-EVENT messages (API v1.17+). The surface ignores any it did not ask for
 				...(props.controlEvents && this._supportsControlEvents
-					? { CONTROL_EVENTS: CONTROL_EVENTS.join(',') }
+					? { CONTROL_EVENTS: SATELLITE_CONTROL_EVENTS.join(',') }
 					: {}),
 			}
 
