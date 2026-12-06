@@ -11,6 +11,7 @@ import {
 import type {
 	SatelliteConfigFields,
 	SatelliteControlDefinition,
+	SatelliteSurfaceAppearance,
 	SatelliteSurfaceLayout,
 } from '@companion-app/satellite-protocol/schemas'
 import {
@@ -36,6 +37,10 @@ const RECONNECT_DELAY = 1000
 const RECONNECT_DELAY_UNSUPPORTED = 30000
 
 const MINIMUM_PROTOCOL_VERSION = '1.7.0' // Companion 3.4
+
+/** The CONTROL-EVENT types satellite can pass on to a surface */
+export type CompanionSatelliteControlEvent = 'press' | 'hold'
+const CONTROL_EVENTS: readonly CompanionSatelliteControlEvent[] = ['press', 'hold']
 
 // Compressed bitmap encodings we can decode (via @julusian/image-rs), in order of preference.
 // Companion advertises which it can stream via the CAPS `BITMAP_FORMATS` field (API v1.12+).
@@ -73,6 +78,10 @@ export interface DeviceRegisterProps {
 	transferVariables: Array<DeviceRegisterInputVariable | DeviceRegisterOutputVariable> | undefined
 	configFields: SatelliteConfigFields | undefined
 	canChangePage: { label: string } | undefined
+	/** Whether the surface wants CONTROL-EVENT messages */
+	controlEvents: boolean
+	/** How to draw the face of the surface, keyed by the same control ids as `surfaceManifest` */
+	surfaceAppearance: SatelliteSurfaceAppearance | null
 
 	gridSize: GridSize
 	fallbackBitmapSize: number
@@ -110,6 +119,14 @@ export type CompanionSatelliteClientEvents = {
 	lockedState: [{ deviceId: string; locked: boolean; characterCount: number; rotation?: 0 | 90 | -90 | 180 }]
 	deviceErrored: [{ deviceId: string; message: string }]
 	deviceConfig: [{ deviceId: string; config: Record<string, unknown> }]
+	controlEvent: [
+		{
+			deviceId: string
+			keyIndex: number | undefined
+			controlId: string | undefined
+			event: CompanionSatelliteControlEvent
+		},
+	]
 }
 
 export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteClientEvents> {
@@ -141,6 +158,8 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 	private _supportsLedsCapability = false
 	private _supportsRotaryAmount = false
 	private _supportsJsonVariableValues = false
+	private _supportsAppearance = false
+	private _supportsControlEvents = false
 	private _companionBitmapFormats: string[] = []
 	private _pendingConnected = false
 	/** True once BEGIN (and CAPS, when expected) have been processed for the current socket */
@@ -432,6 +451,12 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 			case 'DEVICE-CONFIG':
 				this.handleDeviceConfig(params)
 				break
+			case 'CONTROL-EVENT':
+				this.handleControlEvent(params)
+				break
+			case 'DEVICE-APPEARANCE':
+				this.handleDeviceAppearanceResponse(params)
+				break
 			case 'SUB-STATE':
 				// Subscription state updates - not currently used
 				break
@@ -486,6 +511,14 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		this._supportsJsonVariableValues = features.jsonVariableValues
 		if (this._supportsJsonVariableValues) {
 			this.emit('log', 'Companion supports json variable values')
+		}
+		this._supportsAppearance = features.appearance
+		if (this._supportsAppearance) {
+			this.emit('log', 'Companion supports surface appearance')
+		}
+		this._supportsControlEvents = features.controlEvents
+		if (this._supportsControlEvents) {
+			this.emit('log', 'Companion supports control events')
 		}
 		this._supportsNonSquareBitmaps = false
 		this._supportsSubscriptions = false
@@ -621,6 +654,40 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 			characterCount: Number(params.CHARACTER_COUNT),
 			rotation,
 		})
+	}
+
+	private handleControlEvent(params: ParsedParams): void {
+		if (typeof params.DEVICEID !== 'string') {
+			this.emit('log', 'Missing DEVICEID in CONTROL-EVENT')
+			return
+		}
+
+		// Unrecognised events must be ignored, so that newer versions of Companion can add more
+		const event = CONTROL_EVENTS.find((e) => e === params.EVENT)
+		if (!event) return
+
+		let keyIndex: number | undefined
+		let controlId: string | undefined
+		if (typeof params.CONTROLID === 'string') {
+			controlId = params.CONTROLID
+		} else if (typeof params.KEY === 'string') {
+			keyIndex = parseInt(params.KEY)
+			if (isNaN(keyIndex)) {
+				this.emit('log', 'Bad KEY in CONTROL-EVENT')
+				return
+			}
+		} else {
+			this.emit('log', 'Missing KEY and CONTROLID in CONTROL-EVENT')
+			return
+		}
+
+		this.emit('controlEvent', { deviceId: params.DEVICEID, keyIndex, controlId, event })
+	}
+
+	private handleDeviceAppearanceResponse(params: ParsedParams): void {
+		if (params.ERROR) {
+			this.emit('log', `Device appearance for ${params.DEVICEID} rejected: ${params.MESSAGE || 'Unknown Error'}`)
+		}
 	}
 
 	private handleBrightness(params: ParsedParams): void {
@@ -777,6 +844,24 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		}
 	}
 
+	/**
+	 * Describe how to draw the face of the surface (API v1.15+). Must be sent after ADD-DEVICE has succeeded.
+	 * Only possible with a surface manifest, as the appearance is keyed by its control ids
+	 */
+	public sendDeviceAppearance(deviceId: string, appearance: SatelliteSurfaceAppearance): void {
+		if (!this._connected || !this.socket) return
+		if (!this._supportsAppearance || !this._supportsSurfaceManifest) return
+
+		const encoded = Buffer.from(JSON.stringify(appearance)).toString('base64')
+		// Leave space for the rest of the line. Companion would drop the connection for a line which is too long
+		if (encoded.length > MAX_LINE_LENGTH - 1024) {
+			this.emit('log', `Device appearance for ${deviceId} is too large to send`)
+			return
+		}
+
+		this.sendMessage('DEVICE-APPEARANCE', null, deviceId, { APPEARANCE: encoded })
+	}
+
 	public changePage(deviceId: string, forward: boolean): void {
 		if (this._connected && this.socket) {
 			this.sendMessage('CHANGE-PAGE', null, deviceId, {
@@ -832,6 +917,10 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 				VARIABLES: transferVariables,
 				BRIGHTNESS: props.brightness,
 				PINCODE_LOCK: 'FULL',
+				// CONTROL_EVENTS asks for CONTROL-EVENT messages (API v1.17+). The surface ignores any it did not ask for
+				...(props.controlEvents && this._supportsControlEvents
+					? { CONTROL_EVENTS: CONTROL_EVENTS.join(',') }
+					: {}),
 			}
 
 			if (this.supportsSurfaceManifest) {

@@ -3,6 +3,7 @@ import type {
 	HIDDevice,
 	LogLevel,
 	SurfaceDrawProps,
+	SurfaceControlEvent,
 	OpenDeviceResult,
 	SurfaceFirmwareUpdateInfo,
 	SomeCompanionInputField,
@@ -58,6 +59,7 @@ export interface HostToSurfaceModuleEvents {
 	drawControls: (msg: DrawControlMessage) => void
 	blankSurface: (msg: BlankSurfaceMessage) => void
 	setLocked: (msg: SetLockedMessage) => void
+	controlEvent: (msg: ControlEventMessage) => void
 	setOutputVariable: (msg: SetOutputVariableMessage) => void
 	showStatus: (msg: ShowStatusMessage) => void
 
@@ -203,6 +205,13 @@ export interface SetLockedMessage {
 	locked: boolean
 	characterCount: number
 	rotation?: 0 | 90 | -90 | 180
+}
+
+export interface ControlEventMessage {
+	surfaceId: string
+	connectionId: string
+	controlId: string
+	event: SurfaceControlEvent
 }
 
 export interface SetOutputVariableMessage {

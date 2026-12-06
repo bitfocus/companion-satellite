@@ -39,6 +39,8 @@ interface SurfaceInfo {
 
 	readonly registerProps: DeviceRegisterProps // TODO - explode?
 	readonly surfaceLayout: SurfaceSchemaLayoutDefinition
+	/** Passed back with each control event, or undefined when the surface doesn't want them */
+	readonly controlEventsConnectionId: string | undefined
 }
 
 export class SurfaceManager {
@@ -341,23 +343,12 @@ export class SurfaceManager {
 					const surface = this.#getWrappedSurface(msg.deviceId)
 					const plugin = this.#getPluginForSurface(msg.deviceId)
 
-					let controlId = msg.controlId
-					if (!controlId) {
-						if (typeof msg.keyIndex !== 'number')
-							throw new Error('No controlId or keyIndex provided for draw command')
+					if (msg.controlId === undefined && typeof msg.keyIndex !== 'number')
+						throw new Error('No controlId or keyIndex provided for draw command')
 
-						const row = Math.floor(msg.keyIndex / surface.registerProps.gridSize.columns)
-						const column = msg.keyIndex % surface.registerProps.gridSize.columns
-
-						const controlInfo = Object.entries(surface.registerProps.surfaceManifest.controls).find(
-							([_id, control]) => {
-								return control.row === row && control.column === column
-							},
-						)
-						// Ignore a bad index. This can happen if there are gaps in the layout
-						if (!controlInfo) return
-						controlId = controlInfo[0]
-					}
+					const controlId = resolveControlId(surface, msg.controlId, msg.keyIndex)
+					// Ignore a bad index. This can happen if there are gaps in the layout
+					if (!controlId) return
 
 					const control = surface.registerProps.surfaceManifest.controls[controlId]
 					const presetName = control?.stylePreset ?? 'default'
@@ -445,6 +436,24 @@ export class SurfaceManager {
 			),
 		)
 		client.on(
+			'controlEvent',
+			wrapAsync(
+				async (msg) => {
+					const surface = this.#getWrappedSurface(msg.deviceId)
+					if (!surface.controlEventsConnectionId) return
+
+					const controlId = resolveControlId(surface, msg.controlId, msg.keyIndex)
+					if (!controlId) return
+
+					const plugin = this.#getPluginForSurface(msg.deviceId)
+					await plugin.controlEvent(msg.deviceId, surface.controlEventsConnectionId, controlId, msg.event)
+				},
+				(e) => {
+					this.#logger.error(`Control event: ${e}`)
+				},
+			),
+		)
+		client.on(
 			'newDevice',
 			wrapAsync(
 				async (msg) => {
@@ -452,6 +461,11 @@ export class SurfaceManager {
 
 					let config: Record<string, unknown> = {}
 					const surface = this.#getWrappedSurface(msg.deviceId)
+
+					// The appearance can only be described once the device has been added
+					if (surface.registerProps.surfaceAppearance) {
+						this.#client.sendDeviceAppearance(msg.deviceId, surface.registerProps.surfaceAppearance)
+					}
 
 					if (this.#client.supportsDeviceSerial && surface.registerProps.configFields?.length) {
 						this.#readyingSurfaces.add(msg.deviceId)
@@ -846,6 +860,7 @@ export class SurfaceManager {
 					surfaceId: resolvedSurfaceId,
 					productName: pluginInfo.description,
 					surfaceLayout: result.surfaceLayout,
+					controlEventsConnectionId: result.controlEvents?.connectionId,
 					registerProps: {
 						serialNumber,
 						serialIsUnique,
@@ -855,6 +870,8 @@ export class SurfaceManager {
 						transferVariables: translateModuleToSatelliteTransferVariables(result.transferVariables),
 						configFields: translateModuleToSatelliteConfigFields(result.configFields),
 						canChangePage: result.canChangePage,
+						controlEvents: !!result.controlEvents,
+						surfaceAppearance: result.surfaceAppearance,
 
 						gridSize: calculateGridSize(result.surfaceLayout),
 						fallbackBitmapSize: bitmapSize ? Math.min(bitmapSize.h, bitmapSize.w) : 0,
@@ -956,4 +973,25 @@ export class SurfaceManager {
 			})
 		}
 	}
+}
+
+/**
+ * Find the control a message is for. Companion addresses a control by its id when the surface was added with a
+ * manifest, or otherwise by its index in the grid
+ */
+function resolveControlId(
+	surface: SurfaceInfo,
+	controlId: string | undefined,
+	keyIndex: number | undefined,
+): string | undefined {
+	if (controlId !== undefined) return controlId
+	if (keyIndex === undefined) return undefined
+
+	const { columns } = surface.registerProps.gridSize
+	const row = Math.floor(keyIndex / columns)
+	const column = keyIndex % columns
+
+	return Object.entries(surface.registerProps.surfaceManifest.controls).find(
+		([_id, control]) => control.row === row && control.column === column,
+	)?.[0]
 }

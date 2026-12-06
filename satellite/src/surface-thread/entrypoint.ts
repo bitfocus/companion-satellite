@@ -179,6 +179,11 @@ async function main() {
 
 				await plugin.showLockedStatus(msg.surfaceId, msg.locked, msg.characterCount, msg.rotation)
 			},
+			controlEvent: async (msg) => {
+				if (!plugin || !pluginInitialized) throw new Error('Not initialized')
+
+				await plugin.controlEvent(msg.surfaceId, msg.connectionId, msg.controlId, msg.event)
+			},
 			setOutputVariable: async (msg) => {
 				if (!plugin || !pluginInitialized) throw new Error('Not initialized')
 

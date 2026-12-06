@@ -21,7 +21,7 @@ import type {
 	ShouldOpenDeviceResponseMessage,
 	SurfaceModuleToHostEvents,
 } from './ipc-types.js'
-import type { HIDDevice, OpenDeviceResult } from '@companion-surface/host'
+import type { HIDDevice, OpenDeviceResult, SurfaceControlEvent } from '@companion-surface/host'
 import type { ApiSurfacePluginInfo } from '../apiTypes.js'
 import { assertNever } from '../lib.js'
 
@@ -274,6 +274,15 @@ export class ChildHandler {
 		rotation?: 0 | 90 | -90 | 180,
 	): Promise<void> {
 		await this.#ipcWrapper.sendWithCb('setLocked', { surfaceId, locked, characterCount, rotation })
+	}
+
+	async controlEvent(
+		surfaceId: string,
+		connectionId: string,
+		controlId: string,
+		event: SurfaceControlEvent,
+	): Promise<void> {
+		await this.#ipcWrapper.sendWithCb('controlEvent', { surfaceId, connectionId, controlId, event })
 	}
 
 	async onVariableValue(surfaceId: string, name: string, value: unknown): Promise<void> {
