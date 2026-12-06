@@ -70,7 +70,7 @@
     "zx": "^8.8.5"
   },
   "resolutions": {
-    "node-gyp": "^12.3.0"
+    "node-gyp": "^13.1.0"
   },
   "engines": {
     "node": "^24.13"
