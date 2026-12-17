@@ -25,9 +25,9 @@
 		"tarSha": "d9b5b23cc6528d661242accb1a4a5e18d7f9b840453ef1cf6e15ce916b0f4ebd"
 	},
 	"midi": {
-		"version": "v1.1.1",
-		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/midi/v1.1.1-516587c2c64f-a7f2d5d6eb8a/midi-v1.1.1.tgz",
-		"tarSha": "a7f2d5d6eb8a3556775f3baf2bd34cbd24d0ac879b55f4793980958fca5fe6d6"
+		"version": "v1.1.4",
+		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/midi/v1.1.4-8af5a0e75811-4c3d7e704622/midi-v1.1.4.tgz",
+		"tarSha": "4c3d7e7046228ba0161c33e84fd438b5c8adff903cffdd97e1dd3c3b885e7855"
 	},
 	"mirabox-stream-dock": {
 		"version": "v1.3.0",
