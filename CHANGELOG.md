@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [Convential Commits](https://www.conventionalcommits.org/en/v1.0.0/#specification) for commit guidelines.
 
+## [3.9.1](https://github.com/bitfocus/companion-satellite/compare/v3.9.0...v3.9.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* update midi surface modules ([#403](https://github.com/bitfocus/companion-satellite/issues/403)) ([4cdaee1](https://github.com/bitfocus/companion-satellite/commit/4cdaee16a4be00583fdb035c933e3da33027f927))
+
 ## [3.9.0](https://github.com/bitfocus/companion-satellite/compare/v3.8.0...v3.9.0) (2026-12-06)
 
 
