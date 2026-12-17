@@ -7,7 +7,7 @@
   "dependencies": {
     "@inquirer/prompts": "^8.4.2",
     "@types/node": "^24.12.2",
-    "semver": "^7.7.4"
+    "semver": "^7.8.6"
   },
   "packageManager": "yarn@4.14.1",
   "engines": {
