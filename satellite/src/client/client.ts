@@ -43,6 +43,8 @@ const RECONNECT_DELAY = 1000
 const RECONNECT_DELAY_UNSUPPORTED = 30000
 /** How long connecting and completing the handshake (BEGIN, and CAPS when expected) may take */
 const HANDSHAKE_TIMEOUT = 10000
+/** How long Companion has to reply to ADD-DEVICE, before the device is retried */
+const DEVICE_REGISTRATION_TIMEOUT = 10000
 
 const MINIMUM_PROTOCOL_VERSION = '1.7.0' // Companion 3.4
 
@@ -176,7 +178,10 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 	private _connectionDetails: SomeConnectionDetails = { mode: 'tcp', host: '', port: DEFAULT_TCP_PORT }
 
 	private _registeredDevices = new Set<string>()
-	private _pendingDevices = new Map<string, number>() // Time submitted
+	/** Devices waiting for a reply to ADD-DEVICE, with the timeout for giving up on it */
+	private readonly _pendingDevices = new Map<string, NodeJS.Timeout>()
+	/** Devices which have been removed, whose replies to ADD-DEVICE could still arrive */
+	private readonly _removedDevices = new Set<string>()
 
 	private _companionVersion: string | null = null
 	private _companionApiVersion: string | null = null
@@ -354,7 +359,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 				}
 
 				this._registeredDevices.clear()
-				this._pendingDevices.clear()
+				this.clearPendingDevices()
 
 				this._connected = true
 				this._handshakeComplete = false
@@ -398,7 +403,8 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 	 */
 	private resetConnectionState(): void {
 		this._registeredDevices.clear()
-		this._pendingDevices.clear()
+		this.clearPendingDevices()
+		this._removedDevices.clear()
 
 		this._supportsSubscriptions = false
 		this._companionBitmapFormats = []
@@ -804,27 +810,75 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 	}
 
 	private handleAddedDevice(params: ParsedParams): void {
+		const deviceId = typeof params.DEVICEID === 'string' ? params.DEVICEID : undefined
+		if (deviceId && this._removedDevices.has(deviceId)) {
+			this.emit('log', `Ignoring reply to ADD-DEVICE for removed device: ${deviceId}`)
+			return
+		}
+		if (deviceId && this._registeredDevices.has(deviceId)) {
+			// When a reply took so long that ADD-DEVICE was retried, the reply to the retry arrives once it has been added
+			this.emit('log', `Ignoring reply to ADD-DEVICE for already added device: ${deviceId}`)
+			return
+		}
+		if (deviceId) this.clearPendingDevice(deviceId)
+
 		if (!params.OK || params.ERROR) {
 			this.emit('log', `Add device failed: ${JSON.stringify(params)}`)
-			if (typeof params.DEVICEID === 'string') {
-				if (this._deviceBitmapBytes.delete(params.DEVICEID)) this.scheduleBitmapCacheUpdate()
+			if (deviceId) {
+				if (this._deviceBitmapBytes.delete(deviceId)) this.scheduleBitmapCacheUpdate()
 
-				this.emit('deviceErrored', {
-					deviceId: params.DEVICEID,
-					message: `${params.MESSAGE || 'Unknown Error'}`,
-				})
+				this.emit('deviceErrored', { deviceId, message: `${params.MESSAGE || 'Unknown Error'}` })
 			}
 			return
 		}
-		if (typeof params.DEVICEID !== 'string') {
+		if (!deviceId) {
 			this.emit('log', 'Missing DEVICEID in ADD-DEVICE response')
 			return
 		}
 
-		this._registeredDevices.add(params.DEVICEID)
-		this._pendingDevices.delete(params.DEVICEID)
+		this._registeredDevices.add(deviceId)
 
-		this.emit('newDevice', { deviceId: params.DEVICEID })
+		this.emit('newDevice', { deviceId })
+	}
+
+	/**
+	 * Send ADD-DEVICE, giving up on it if Companion doesn't reply in time so that it can be retried
+	 */
+	private sendDeviceRegistration(deviceId: string, args: SatelliteMessageArgs): void {
+		// A value which can't be sent won't be fixed by retrying, so let this throw to the caller
+		const message = formatSatelliteMessage('ADD-DEVICE', null, deviceId, args)
+
+		this._removedDevices.delete(deviceId)
+
+		// Mark it as pending before sending, in case the reply is handled synchronously
+		this.clearPendingDevice(deviceId)
+		this._pendingDevices.set(
+			deviceId,
+			setTimeout(() => {
+				this._pendingDevices.delete(deviceId)
+
+				// The bitmap cache budget is kept for the device, as it gets retried shortly
+				this.emit('log', `Add device timed out: ${deviceId}`)
+				this.emit('deviceErrored', { deviceId, message: 'Timed out waiting for Companion to add device' })
+			}, DEVICE_REGISTRATION_TIMEOUT),
+		)
+
+		try {
+			this.socket?.write(message)
+		} catch (e) {
+			this.clearPendingDevice(deviceId)
+			throw e
+		}
+	}
+
+	private clearPendingDevice(deviceId: string): void {
+		clearTimeout(this._pendingDevices.get(deviceId))
+		this._pendingDevices.delete(deviceId)
+	}
+
+	private clearPendingDevices(): void {
+		for (const timeout of this._pendingDevices.values()) clearTimeout(timeout)
+		this._pendingDevices.clear()
 	}
 
 	private handleCaps(params: ParsedParams): void {
@@ -990,17 +1044,14 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 			throw new Error('Device is already registered')
 		}
 
-		const pendingTime = this._pendingDevices.get(deviceId)
-		if (pendingTime && pendingTime > Date.now() - 10000) {
+		// This is given up on if Companion doesn't reply in time, so it can't get stuck here
+		if (this._pendingDevices.has(deviceId)) {
 			throw new Error('Device is already being added')
 		}
-		if (pendingTime) this._pendingDevices.delete(deviceId)
 
 		// Wait for the handshake, as the capability flags are not valid until then. Any surfaces opened
 		// before then get registered by the 'connected' handler.
 		if (this._handshakeComplete && this.socket) {
-			this._pendingDevices.set(deviceId, Date.now())
-
 			const transferVariables = Buffer.from(JSON.stringify(props.transferVariables ?? [])).toString('base64')
 
 			const neededColours = new Set<string>()
@@ -1061,7 +1112,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 				this._deviceBitmapBytes.set(deviceId, calculateBitmapBytesPerFrame(manifest))
 				this.scheduleBitmapCacheUpdate()
 
-				this.sendMessage('ADD-DEVICE', null, deviceId, {
+				this.sendDeviceRegistration(deviceId, {
 					LAYOUT_MANIFEST: Buffer.from(JSON.stringify(manifest)).toString('base64'),
 					...commonProps,
 					...serialArgs,
@@ -1074,7 +1125,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 				const needsText = Object.values(props.surfaceManifest.stylePresets).some((s) => !!s.text)
 				const needsTextStyle = Object.values(props.surfaceManifest.stylePresets).some((s) => !!s.textStyle)
 
-				this.sendMessage('ADD-DEVICE', null, deviceId, {
+				this.sendDeviceRegistration(deviceId, {
 					KEYS_TOTAL: props.gridSize.columns * props.gridSize.rows,
 					KEYS_PER_ROW: props.gridSize.columns,
 					BITMAPS: props.fallbackBitmapSize,
@@ -1090,7 +1141,8 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 	public removeDevice(deviceId: string): void {
 		if (this._connected && this.socket) {
 			this._registeredDevices.delete(deviceId)
-			this._pendingDevices.delete(deviceId)
+			this.clearPendingDevice(deviceId)
+			this._removedDevices.add(deviceId)
 
 			if (this._deviceBitmapBytes.delete(deviceId)) this.scheduleBitmapCacheUpdate()
 
