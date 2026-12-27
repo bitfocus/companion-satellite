@@ -51,6 +51,8 @@ const PREFERRED_BITMAP_FORMATS = ['webp', 'png'] as const
 
 // Upper bound on the steps sent for a single rotation, matching what Companion will accept
 const MAX_ROTATION_STEPS = 100
+/** How long to keep the cache at its size after a device goes away, in case it comes back */
+const BITMAP_CACHE_SHRINK_DELAY = 10000
 
 export interface CompanionSatelliteClientOptions {
 	debug?: boolean
@@ -171,6 +173,10 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 	/** The budget last sent to Companion with BITMAP-CACHE */
 	private _bitmapCacheBudgetSent = 0
 	private _bitmapCacheUpdatePending = false
+	/** When set, the next budget update is sent even when it shrinks the cache, rather than being held back */
+	private _bitmapCacheShrinkNow = false
+	/** Sends a smaller budget once devices have been gone for long enough that they aren't just being replugged */
+	private _bitmapCacheShrinkTimeout: NodeJS.Timeout | undefined
 	/** The size as RGBA of one bitmap for every button of each device, for scaling the cache budget */
 	private readonly _deviceBitmapBytes = new Map<string, number>()
 	private _companionBitmapFormats: string[] = []
@@ -1032,6 +1038,8 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 	 */
 	public setBitmapCacheBitmapsPerButton(bitmapsPerButton: number): void {
 		this._bitmapCacheBitmapsPerButton = Math.max(0, bitmapsPerButton)
+		// The user asked for this, so apply it straight away even when it shrinks the cache
+		this._bitmapCacheShrinkNow = true
 		this.scheduleBitmapCacheUpdate()
 	}
 
@@ -1043,6 +1051,15 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		this._bitmapCache.clear()
 		this._bitmapCacheBudgetSent = 0
 		this._deviceBitmapBytes.clear()
+		this._bitmapCacheShrinkNow = false
+		this.clearBitmapCacheShrinkTimeout()
+	}
+
+	private clearBitmapCacheShrinkTimeout(): void {
+		if (this._bitmapCacheShrinkTimeout) {
+			clearTimeout(this._bitmapCacheShrinkTimeout)
+			this._bitmapCacheShrinkTimeout = undefined
+		}
 	}
 
 	/**
@@ -1055,22 +1072,46 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 
 		setImmediate(() => {
 			this._bitmapCacheUpdatePending = false
-			if (!this._handshakeComplete || !this.socket) return
-
-			let budget = 0
-			if (this._supportsBitmapCache) {
-				let bytesPerFrame = 0
-				for (const bytes of this._deviceBitmapBytes.values()) bytesPerFrame += bytes
-				budget = Math.floor(bytesPerFrame * this._bitmapCacheBitmapsPerButton)
-			}
-
-			// Caching is off until the first non-zero budget, so there is nothing to tell Companion until then
-			if (budget === this._bitmapCacheBudgetSent) return
-			this._bitmapCacheBudgetSent = budget
-
-			this.emit('log', `Setting bitmap cache budget to ${budget} bytes`)
-			this.sendMessage('BITMAP-CACHE', null, null, { BYTES: budget })
+			this.sendBitmapCacheBudget()
 		})
+	}
+
+	private sendBitmapCacheBudget(): void {
+		const shrinkNow = this._bitmapCacheShrinkNow
+		this._bitmapCacheShrinkNow = false
+
+		if (!this._handshakeComplete || !this.socket) return
+
+		let budget = 0
+		if (this._supportsBitmapCache) {
+			let bytesPerFrame = 0
+			for (const bytes of this._deviceBitmapBytes.values()) bytesPerFrame += bytes
+			budget = Math.floor(bytesPerFrame * this._bitmapCacheBitmapsPerButton)
+		}
+
+		// Caching is off until the first non-zero budget, so there is nothing to tell Companion until then.
+		// This also cancels a pending shrink, when the device which went away has come back
+		if (budget === this._bitmapCacheBudgetSent) {
+			this.clearBitmapCacheShrinkTimeout()
+			return
+		}
+
+		// A device going away is often only briefly, such as when it is replugged or its plugin restarts.
+		// Hold on to the cache for a while, as shrinking it makes Companion evict bitmaps it would only have to send again
+		if (budget < this._bitmapCacheBudgetSent && !shrinkNow) {
+			this._bitmapCacheShrinkTimeout ??= setTimeout(() => {
+				this._bitmapCacheShrinkTimeout = undefined
+				this._bitmapCacheShrinkNow = true
+				this.scheduleBitmapCacheUpdate()
+			}, BITMAP_CACHE_SHRINK_DELAY)
+			return
+		}
+
+		this.clearBitmapCacheShrinkTimeout()
+		this._bitmapCacheBudgetSent = budget
+
+		this.emit('log', `Setting bitmap cache budget to ${budget} bytes`)
+		this.sendMessage('BITMAP-CACHE', null, null, { BYTES: budget })
 	}
 
 	private handleBitmapCache(params: ParsedParams): void {

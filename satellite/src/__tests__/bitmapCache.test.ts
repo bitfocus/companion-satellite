@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { parseLineParameters, splitSatelliteCommand, type ParsedParams } from '@companion-app/satellite-protocol/codec'
 import {
 	CompanionSatelliteClient,
@@ -73,10 +73,17 @@ async function createConnectedClient(caps = 'BITMAP_CACHE=1'): Promise<{
 
 const flush = async () => new Promise((resolve) => setImmediate(resolve))
 
+const SHRINK_DELAY = 10000
+
 describe('bitmap cache', () => {
 	let ctx: Awaited<ReturnType<typeof createConnectedClient>>
 	beforeEach(async () => {
+		// Only fake the timers, as flush() relies on setImmediate
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
 		ctx = await createConnectedClient()
+	})
+	afterEach(() => {
+		vi.useRealTimers()
 	})
 
 	it('scales the budget by the bitmaps of each device', async () => {
@@ -90,7 +97,68 @@ describe('bitmap cache', () => {
 
 		ctx.client.removeDevice('dev2')
 		await flush()
+		vi.advanceTimersByTime(SHRINK_DELAY)
+		await flush()
 		expect(ctx.sent.filter((m) => m.command === 'BITMAP-CACHE').at(-1)?.params.BYTES).toBe(`${BYTES_PER_FRAME * 5}`)
+	})
+
+	it('holds the cache for a while after a device goes away', async () => {
+		ctx.client.setBitmapCacheBitmapsPerButton(5)
+		ctx.client.addDevice('dev1', 'Test', DEVICE_PROPS)
+		await flush()
+
+		ctx.client.removeDevice('dev1')
+		await flush()
+		vi.advanceTimersByTime(SHRINK_DELAY - 1)
+		await flush()
+		expect(ctx.sent.filter((m) => m.command === 'BITMAP-CACHE').map((m) => m.params.BYTES)).toEqual([
+			`${BYTES_PER_FRAME * 5}`,
+		])
+
+		vi.advanceTimersByTime(1)
+		await flush()
+		expect(ctx.sent.filter((m) => m.command === 'BITMAP-CACHE').map((m) => m.params.BYTES)).toEqual([
+			`${BYTES_PER_FRAME * 5}`,
+			'0',
+		])
+	})
+
+	it('keeps the cache when a device is replugged', async () => {
+		ctx.client.setBitmapCacheBitmapsPerButton(5)
+		ctx.client.addDevice('dev1', 'Test', DEVICE_PROPS)
+		await flush()
+
+		ctx.client.removeDevice('dev1')
+		await flush()
+		vi.advanceTimersByTime(SHRINK_DELAY / 2)
+		ctx.client.addDevice('dev1', 'Test', DEVICE_PROPS)
+		await flush()
+		vi.advanceTimersByTime(SHRINK_DELAY * 2)
+		await flush()
+
+		expect(ctx.sent.filter((m) => m.command === 'BITMAP-CACHE').map((m) => m.params.BYTES)).toEqual([
+			`${BYTES_PER_FRAME * 5}`,
+		])
+	})
+
+	it('grows the cache straight away while a shrink is held back', async () => {
+		ctx.client.setBitmapCacheBitmapsPerButton(5)
+		ctx.client.addDevice('dev1', 'Test', DEVICE_PROPS)
+		ctx.client.addDevice('dev2', 'Test', DEVICE_PROPS)
+		await flush()
+
+		ctx.client.removeDevice('dev2')
+		await flush()
+		ctx.client.addDevice('dev2', 'Test', DEVICE_PROPS)
+		ctx.client.addDevice('dev3', 'Test', DEVICE_PROPS)
+		await flush()
+		vi.advanceTimersByTime(SHRINK_DELAY * 2)
+		await flush()
+
+		expect(ctx.sent.filter((m) => m.command === 'BITMAP-CACHE').map((m) => m.params.BYTES)).toEqual([
+			`${BYTES_PER_FRAME * 5 * 2}`,
+			`${BYTES_PER_FRAME * 5 * 3}`,
+		])
 	})
 
 	it('sends a budget of 0 when disabled', async () => {
