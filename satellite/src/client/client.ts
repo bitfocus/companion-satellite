@@ -20,6 +20,7 @@ import {
 	SatelliteLineBuffer,
 	splitSatelliteCommand,
 	decodeSatelliteVariableValue,
+	isTruthy,
 	encodeSatelliteVariableValue,
 	parseSatelliteVariableEncoding,
 	parseSatelliteControlEvent,
@@ -50,6 +51,10 @@ const PREFERRED_BITMAP_FORMATS = ['webp', 'png'] as const
 
 // Upper bound on the steps sent for a single rotation, matching what Companion will accept
 const MAX_ROTATION_STEPS = 100
+/** How long to keep the cache at its size after a device goes away, in case it comes back */
+const BITMAP_CACHE_SHRINK_DELAY = 10000
+/** How far over its budget the cache may grow before we stop storing bitmaps, should Companion not keep it within it */
+const BITMAP_CACHE_LIMIT_FACTOR = 2
 
 export interface CompanionSatelliteClientOptions {
 	debug?: boolean
@@ -161,6 +166,28 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 	private _supportsJsonVariableValues = false
 	private _supportsAppearance = false
 	private _supportsControlEvents = false
+	private _supportsBitmapCache = false
+
+	/** The cache budget, as a number of full size bitmaps for each button of the connected surfaces. 0 disables it */
+	private _bitmapCacheBitmapsPerButton = 0
+	/** The bitmaps Companion has told us to cache for this connection, by id (API v1.16+) */
+	private readonly _bitmapCache = new Map<string, string>()
+	/** The budget last sent to Companion with BITMAP-CACHE */
+	private _bitmapCacheBudgetSent = 0
+	/** The budget Companion last confirmed, which it is keeping the cache within */
+	private _bitmapCacheBudgetConfirmed = 0
+	/** The total length of the bitmaps in the cache, matching how Companion counts them */
+	private _bitmapCacheBytes = 0
+	private _bitmapCacheOverLimitLogged = false
+	private _bitmapCacheUpdatePending = false
+	/** When set, the next budget update is sent even when it shrinks the cache, rather than being held back */
+	private _bitmapCacheShrinkNow = false
+	/** Sends a smaller budget once devices have been gone for long enough that they aren't just being replugged */
+	private _bitmapCacheShrinkTimeout: NodeJS.Timeout | undefined
+	/** The budget which the pending shrink will send, unless more devices go away or come back first */
+	private _bitmapCacheShrinkTarget: number | undefined
+	/** The size as RGBA of one bitmap for every button of each device, for scaling the cache budget */
+	private readonly _deviceBitmapBytes = new Map<string, number>()
 	private _companionBitmapFormats: string[] = []
 	private _pendingConnected = false
 	/** True once BEGIN (and CAPS, when expected) have been processed for the current socket */
@@ -269,6 +296,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 
 				this._supportsSubscriptions = false
 				this._companionBitmapFormats = []
+				this.resetBitmapCache()
 				this._pendingConnected = false
 				this._handshakeComplete = false
 				if (this._connected) {
@@ -458,6 +486,16 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 			case 'DEVICE-APPEARANCE':
 				this.handleDeviceAppearanceResponse(params)
 				break
+			case 'BITMAP-CACHE':
+				this.handleBitmapCache(params)
+				break
+			case 'BITMAP-EVICT':
+				this.handleBitmapEvict(params)
+				break
+			case 'BITMAP-COST':
+				// Only replied to on error
+				if (params.ERROR) this.emit('log', `Bitmap cost failed: ${JSON.stringify(params)}`)
+				break
 			case 'SUB-STATE':
 				// Subscription state updates - not currently used
 				break
@@ -530,6 +568,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		this._supportsSubscriptions = false
 		this._supportsRotaryAmount = false
 		this._companionBitmapFormats = []
+		this.resetBitmapCache()
 
 		// Defer emitting connected until CAPS is received (added in API 1.10.0)
 		this._pendingConnected = true
@@ -565,7 +604,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 			return
 		}
 
-		const image = typeof params.BITMAP === 'string' ? params.BITMAP : undefined
+		const image = this.resolveStateBitmap(params)
 		const text = typeof params.TEXT === 'string' ? Buffer.from(params.TEXT, 'base64').toString() : undefined
 		const color = typeof params.COLOR === 'string' ? params.COLOR : undefined
 		const textColor = typeof params.TEXTCOLOR === 'string' ? params.TEXTCOLOR : undefined
@@ -717,6 +756,8 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		if (!params.OK || params.ERROR) {
 			this.emit('log', `Add device failed: ${JSON.stringify(params)}`)
 			if (typeof params.DEVICEID === 'string') {
+				if (this._deviceBitmapBytes.delete(params.DEVICEID)) this.scheduleBitmapCacheUpdate()
+
 				this.emit('deviceErrored', {
 					deviceId: params.DEVICEID,
 					message: `${params.MESSAGE || 'Unknown Error'}`,
@@ -749,6 +790,10 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		this._supportsRotaryAmount = features.rotaryAmount
 		if (this._supportsRotaryAmount) {
 			this.emit('log', 'Companion supports rotation amounts')
+		}
+		this._supportsBitmapCache = features.bitmapCache
+		if (this._supportsBitmapCache) {
+			this.emit('log', 'Companion supports bitmap caching')
 		}
 
 		// BITMAP_FORMATS is a comma-separated list of bitmap encodings Companion can stream (API v1.12+)
@@ -961,6 +1006,9 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 					? { VARIABLE_ENCODING: 'json' }
 					: {}
 
+				this._deviceBitmapBytes.set(deviceId, calculateBitmapBytesPerFrame(manifest))
+				this.scheduleBitmapCacheUpdate()
+
 				this.sendMessage('ADD-DEVICE', null, deviceId, {
 					LAYOUT_MANIFEST: Buffer.from(JSON.stringify(manifest)).toString('base64'),
 					...commonProps,
@@ -992,8 +1040,193 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 			this._registeredDevices.delete(deviceId)
 			this._pendingDevices.delete(deviceId)
 
+			if (this._deviceBitmapBytes.delete(deviceId)) this.scheduleBitmapCacheUpdate()
+
 			this.sendMessage('REMOVE-DEVICE', null, deviceId, {})
 		}
+	}
+
+	/**
+	 * Set the size of the bitmap cache, as a number of full size bitmaps for each button of the connected surfaces.
+	 * 0 disables the cache
+	 */
+	public setBitmapCacheBitmapsPerButton(bitmapsPerButton: number): void {
+		this._bitmapCacheBitmapsPerButton = Math.max(0, bitmapsPerButton)
+		// The user asked for this, so apply it straight away even when it shrinks the cache
+		this._bitmapCacheShrinkNow = true
+		this.scheduleBitmapCacheUpdate()
+	}
+
+	/**
+	 * Forget the cache of a connection, as it only lasts as long as the connection does
+	 */
+	private resetBitmapCache(): void {
+		this._supportsBitmapCache = false
+		this.clearBitmapCache()
+		this._bitmapCacheBudgetSent = 0
+		this._bitmapCacheBudgetConfirmed = 0
+		this._deviceBitmapBytes.clear()
+		this._bitmapCacheShrinkNow = false
+		this.clearBitmapCacheShrinkTimeout()
+	}
+
+	private clearBitmapCacheShrinkTimeout(): void {
+		this._bitmapCacheShrinkTarget = undefined
+		if (this._bitmapCacheShrinkTimeout) {
+			clearTimeout(this._bitmapCacheShrinkTimeout)
+			this._bitmapCacheShrinkTimeout = undefined
+		}
+	}
+
+	/**
+	 * Send the budget to Companion once the current batch of changes is done, so that adding several devices
+	 * at once sends it only once
+	 */
+	private scheduleBitmapCacheUpdate(): void {
+		if (this._bitmapCacheUpdatePending) return
+		this._bitmapCacheUpdatePending = true
+
+		setImmediate(() => {
+			this._bitmapCacheUpdatePending = false
+			this.sendBitmapCacheBudget()
+		})
+	}
+
+	private sendBitmapCacheBudget(): void {
+		const shrinkNow = this._bitmapCacheShrinkNow
+		this._bitmapCacheShrinkNow = false
+
+		if (!this._handshakeComplete || !this.socket) return
+
+		let budget = 0
+		if (this._supportsBitmapCache) {
+			let bytesPerFrame = 0
+			for (const bytes of this._deviceBitmapBytes.values()) bytesPerFrame += bytes
+			budget = Math.floor(bytesPerFrame * this._bitmapCacheBitmapsPerButton)
+		}
+
+		// Caching is off until the first non-zero budget, so there is nothing to tell Companion until then.
+		// This also cancels a pending shrink, when the device which went away has come back
+		if (budget === this._bitmapCacheBudgetSent) {
+			this.clearBitmapCacheShrinkTimeout()
+			return
+		}
+
+		// A device going away is often only briefly, such as when it is replugged or its plugin restarts.
+		// Hold on to the cache for a while, as shrinking it makes Companion evict bitmaps it would only have to send again
+		if (budget < this._bitmapCacheBudgetSent && !shrinkNow) {
+			// Each further device going away gets the full delay too, rather than what is left of an earlier one's
+			if (this._bitmapCacheShrinkTarget === undefined || budget < this._bitmapCacheShrinkTarget) {
+				this.clearBitmapCacheShrinkTimeout()
+				this._bitmapCacheShrinkTimeout = setTimeout(() => {
+					this._bitmapCacheShrinkTimeout = undefined
+					this._bitmapCacheShrinkTarget = undefined
+					this._bitmapCacheShrinkNow = true
+					this.scheduleBitmapCacheUpdate()
+				}, BITMAP_CACHE_SHRINK_DELAY)
+			}
+			this._bitmapCacheShrinkTarget = budget
+			return
+		}
+
+		this.clearBitmapCacheShrinkTimeout()
+		this._bitmapCacheBudgetSent = budget
+
+		this.emit('log', `Setting bitmap cache budget to ${budget} bytes`)
+		this.sendMessage('BITMAP-CACHE', null, null, { BYTES: budget })
+	}
+
+	private handleBitmapCache(params: ParsedParams): void {
+		if (!params.OK || params.ERROR) {
+			this.emit('log', `Bitmap cache failed: ${JSON.stringify(params)}`)
+
+			// Companion is still using the last budget it confirmed, so send the new one again on the next change
+			this._bitmapCacheBudgetSent = this._bitmapCacheBudgetConfirmed
+			return
+		}
+
+		const budget = Number(params.BYTES)
+		this._bitmapCacheBudgetConfirmed = Number.isFinite(budget) && budget > 0 ? budget : 0
+
+		// Companion evicts everything before confirming a budget of 0, but the cache may only be emptied once this arrives
+		if (this._bitmapCacheBudgetConfirmed === 0) this.clearBitmapCache()
+	}
+
+	private handleBitmapEvict(params: ParsedParams): void {
+		if (params.ALL !== undefined && isTruthy(params.ALL)) {
+			this.clearBitmapCache()
+			return
+		}
+
+		if (typeof params.BITMAP_IDS === 'string') {
+			for (const id of params.BITMAP_IDS.split(',')) {
+				this.deleteCachedBitmap(id)
+			}
+		}
+	}
+
+	private clearBitmapCache(): void {
+		this._bitmapCache.clear()
+		this._bitmapCacheBytes = 0
+		this._bitmapCacheOverLimitLogged = false
+	}
+
+	private deleteCachedBitmap(id: string): void {
+		const existing = this._bitmapCache.get(id)
+		if (existing === undefined) return
+		this._bitmapCache.delete(id)
+		this._bitmapCacheBytes -= existing.length
+	}
+
+	/**
+	 * Store a bitmap Companion asked us to cache, unless that would take more memory than we agreed to.
+	 * Companion keeps the cache within the budget, so this is only a safeguard against it misbehaving
+	 */
+	private storeCachedBitmap(id: string, bitmap: string): boolean {
+		// Companion only sends ids once it has confirmed a budget, so anything else is not ours to keep
+		if (this._bitmapCacheBudgetConfirmed <= 0) return false
+
+		this.deleteCachedBitmap(id)
+
+		// Companion counts each bitmap at the same size as its length here, so this leaves plenty of slack
+		if (this._bitmapCacheBytes + bitmap.length > this._bitmapCacheBudgetConfirmed * BITMAP_CACHE_LIMIT_FACTOR) {
+			if (!this._bitmapCacheOverLimitLogged) {
+				this._bitmapCacheOverLimitLogged = true
+				this.emit(
+					'log',
+					`Bitmap cache is over its budget of ${this._bitmapCacheBudgetConfirmed} bytes, not storing more`,
+				)
+			}
+			return false
+		}
+
+		this._bitmapCache.set(id, bitmap)
+		this._bitmapCacheBytes += bitmap.length
+		return true
+	}
+
+	/**
+	 * Find the bitmap to draw for a KEY-STATE, storing it in the cache when Companion asks for that (API v1.16+)
+	 */
+	private resolveStateBitmap(params: ParsedParams): string | undefined {
+		const bitmap = typeof params.BITMAP === 'string' ? params.BITMAP : undefined
+		const bitmapId = typeof params.BITMAP_ID === 'string' && params.BITMAP_ID ? params.BITMAP_ID : undefined
+		if (!bitmapId) return bitmap
+
+		if (bitmap !== undefined) {
+			const stored = this.storeCachedBitmap(bitmapId, bitmap)
+
+			// Companion counts each bitmap at its size as RGBA, which a raw rgb bitmap as base64 already matches.
+			// Compressed bitmaps are much smaller, so report what they really cost to let more of them fit
+			if (stored && bitmap.startsWith('data:')) {
+				this.sendMessage('BITMAP-COST', null, null, { BITMAP_ID: bitmapId, BYTES: bitmap.length })
+			}
+			return bitmap
+		}
+
+		const cached = this._bitmapCache.get(bitmapId)
+		if (cached === undefined) this.emit('log', `KEY-STATE referenced unknown bitmap: ${bitmapId}`)
+		return cached
 	}
 
 	private sendMessage(
@@ -1012,4 +1245,16 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		}
 		this.socket?.write(message)
 	}
+}
+
+/**
+ * Calculate the size as RGBA of one bitmap for every control of a surface
+ */
+function calculateBitmapBytesPerFrame(manifest: SatelliteSurfaceLayout): number {
+	let bytes = 0
+	for (const control of Object.values(manifest.controls)) {
+		const bitmap = manifest.stylePresets[control.stylePreset ?? 'default']?.bitmap
+		if (bitmap) bytes += bitmap.w * bitmap.h * 4
+	}
+	return bytes
 }
