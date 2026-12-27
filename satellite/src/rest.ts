@@ -117,13 +117,18 @@ export class RestServer {
 
 				const partialConfig: ApiConfigDataUpdate = {}
 
+				// Reject the whole request if any field is invalid, rather than saving the rest of it
+				const reject = (message: string) => {
+					ctx.status = 400
+					ctx.body = message
+				}
+
 				const protocol = body.protocol
 				if (protocol !== undefined) {
 					if (typeof protocol === 'string') {
 						partialConfig.protocol = protocol
 					} else {
-						ctx.status = 400
-						ctx.body = 'Invalid protocol'
+						return reject('Invalid protocol')
 					}
 				}
 
@@ -132,17 +137,17 @@ export class RestServer {
 					if (typeof host === 'string') {
 						partialConfig.host = sanitizeHost(host)
 					} else {
-						ctx.status = 400
-						ctx.body = 'Invalid host'
+						return reject('Invalid host')
 					}
 				}
 
-				const port = Number(body.port)
-				if (isNaN(port) || port <= 0 || port > 65535) {
-					ctx.status = 400
-					ctx.body = 'Invalid port'
-				} else {
-					partialConfig.port = port
+				if (body.port !== undefined) {
+					const port = Number(body.port)
+					if (isNaN(port) || port <= 0 || port > 65535) {
+						return reject('Invalid port')
+					} else {
+						partialConfig.port = port
+					}
 				}
 
 				const wsAddress = body.wsAddress
@@ -150,8 +155,7 @@ export class RestServer {
 					if (typeof wsAddress === 'string') {
 						partialConfig.wsAddress = wsAddress
 					} else {
-						ctx.status = 400
-						ctx.body = 'Invalid wsAddress'
+						return reject('Invalid wsAddress')
 					}
 				}
 
@@ -160,8 +164,7 @@ export class RestServer {
 					if (typeof installationName === 'string') {
 						partialConfig.installationName = installationName
 					} else {
-						ctx.status = 400
-						ctx.body = 'Invalid installationName'
+						return reject('Invalid installationName')
 					}
 				}
 
@@ -170,8 +173,7 @@ export class RestServer {
 					if (typeof mdnsEnabled === 'boolean') {
 						partialConfig.mdnsEnabled = mdnsEnabled
 					} else {
-						ctx.status = 400
-						ctx.body = 'Invalid mdnsEnabled'
+						return reject('Invalid mdnsEnabled')
 					}
 				}
 
@@ -180,8 +182,7 @@ export class RestServer {
 					if (typeof detailedUsageEnabled === 'boolean') {
 						partialConfig.detailedUsageEnabled = detailedUsageEnabled
 					} else {
-						ctx.status = 400
-						ctx.body = 'Invalid detailedUsageEnabled'
+						return reject('Invalid detailedUsageEnabled')
 					}
 				}
 
@@ -195,8 +196,7 @@ export class RestServer {
 					) {
 						partialConfig.bitmapCacheSize = bitmapCacheSize
 					} else {
-						ctx.status = 400
-						ctx.body = 'Invalid bitmapCacheSize'
+						return reject('Invalid bitmapCacheSize')
 					}
 				}
 
