@@ -1,6 +1,6 @@
 /* eslint-disable n/no-extraneous-import */
 /* eslint-disable n/no-process-exit */
-import { fs, usePowerShell, argv } from 'zx'
+import { fs, path, glob, usePowerShell, argv } from 'zx'
 import electronBuilder from 'electron-builder'
 import { fetchBuiltinSurfaceModules } from './fetch_builtin_modules.mts'
 import { fetchNodejs, platformInfoFromStrings } from './fetch_nodejs.mts'
@@ -51,8 +51,65 @@ const nodePlatformInfo = platformInfoFromStrings(
 )
 const nodeVersions = await fetchNodejs(nodePlatformInfo)
 
+/** The machine type of a Windows (PE) binary, or null if it is not one */
+async function readPeMachineType(file: string): Promise<number | null> {
+	const handle = await fs.promises.open(file, 'r')
+	try {
+		const dosHeader = Buffer.alloc(64)
+		const { bytesRead } = await handle.read(dosHeader, 0, 64, 0)
+		if (bytesRead < 64 || dosHeader.toString('latin1', 0, 2) !== 'MZ') return null
+
+		const peHeader = Buffer.alloc(6)
+		const { bytesRead: peBytesRead } = await handle.read(peHeader, 0, 6, dosHeader.readUInt32LE(0x3c))
+		if (peBytesRead < 6 || peHeader.toString('latin1', 0, 4) !== 'PE\0\0') return null
+
+		return peHeader.readUInt16LE(4)
+	} finally {
+		await handle.close()
+	}
+}
+
+/**
+ * Remove any native binaries in a directory which are not Windows binaries for the target architecture. They can never
+ * be loaded, and would otherwise be signed (which fails for non-Windows files) and shipped
+ */
+async function pruneNonWindowsBinaries(dirname: string): Promise<void> {
+	// IMAGE_FILE_MACHINE_* values from the PE header
+	const machineType = platformInfo.arch === electronBuilder.Arch.arm64 ? 0xaa64 : 0x8664
+
+	// .so and .dylib (including versioned names, eg libfoo.so.1) are never Windows binaries, so are always removed
+	const nativeFiles = await glob(['**/*.{node,dll,so,dylib}', '**/*.so.*'], {
+		cwd: dirname,
+		absolute: true,
+		onlyFiles: true,
+		dot: true,
+	})
+	let removed = 0
+	for (const file of nativeFiles) {
+		if ((await readPeMachineType(file)) !== machineType) {
+			await fs.remove(file)
+			removed++
+		}
+	}
+	console.log(
+		`Removed ${removed} of ${nativeFiles.length} native binaries not for ${electronBuilder.Arch[platformInfo.arch]} windows from ${dirname}`,
+	)
+}
+
 // Download surface modules
-const builtinSurfaceCacheDir = await fetchBuiltinSurfaceModules()
+let builtinSurfaceModulesDir = await fetchBuiltinSurfaceModules()
+if (platformInfo.platform === 'win') {
+	// electron-builder signs the extraResources as it copies them, so they must be pruned beforehand. The cache is
+	// shared with builds for other platforms, so prune a copy of it
+	const stagingDir = path.join(
+		builtinSurfaceModulesDir,
+		`../builtin-surfaces-win-${electronBuilder.Arch[platformInfo.arch]}`,
+	)
+	await fs.remove(stagingDir)
+	await fs.copy(builtinSurfaceModulesDir, stagingDir)
+	await pruneNonWindowsBinaries(stagingDir)
+	builtinSurfaceModulesDir = stagingDir
+}
 
 // Build the surface-thread entrypoint bundle
 console.log('Building surface thread entrypoint')
@@ -110,6 +167,8 @@ const options: electronBuilder.Configuration = {
 	win: {
 		target: 'nsis',
 		verifyUpdateCodeSignature: false, // Enabling this would need publishedName to be set, not sure if that is possible
+		// electron-builder signs only .exe by default; unsigned native code is blocked by Smart App Control
+		signExts: ['.node', '.dll'],
 		signtoolOptions: {
 			signingHashAlgorithms: ['sha256'],
 
@@ -169,6 +228,12 @@ const options: electronBuilder.Configuration = {
 			},
 		],
 	},
+	afterPack: async (context) => {
+		// The unpacked node_modules are signed after this, so prune any binaries which can't be signed or loaded
+		if (context.electronPlatformName === 'win32') {
+			await pruneNonWindowsBinaries(path.join(context.appOutDir, 'resources/app.asar.unpacked'))
+		}
+	},
 	files: ['**/*', 'assets/*', '!.nvmrc', '!.node_version', '!docs', '!samples', '!src', '!tools', '!pi-image'],
 	asarUnpack: ['**/node_modules/@napi-rs/**', '**/node_modules/@julusian/**', 'dist/surface-entrypoint.mjs'],
 	extraResources: [
@@ -177,7 +242,7 @@ const options: electronBuilder.Configuration = {
 			to: 'webui',
 		},
 		{
-			from: builtinSurfaceCacheDir,
+			from: builtinSurfaceModulesDir,
 			to: 'modules',
 		},
 		{
