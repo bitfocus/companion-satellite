@@ -189,6 +189,21 @@ describe('bitmap cache', () => {
 		expect(budgets()).toEqual([`${BYTES_PER_FRAME * 5}`, '0'])
 	})
 
+	it('sends a budget again after Companion rejects it', async () => {
+		ctx.client.setBitmapCacheBitmapsPerButton(5)
+		ctx.client.addDevice('dev1', 'Test', DEVICE_PROPS)
+		await flush()
+		ctx.receive('BITMAP-CACHE ERROR MESSAGE="Something went wrong"')
+
+		ctx.client.setBitmapCacheBitmapsPerButton(5)
+		await flush()
+
+		expect(ctx.sent.filter((m) => m.command === 'BITMAP-CACHE').map((m) => m.params.BYTES)).toEqual([
+			`${BYTES_PER_FRAME * 5}`,
+			`${BYTES_PER_FRAME * 5}`,
+		])
+	})
+
 	it('grows the cache straight away while a shrink is held back', async () => {
 		ctx.client.setBitmapCacheBitmapsPerButton(5)
 		ctx.client.addDevice('dev1', 'Test', DEVICE_PROPS)
@@ -232,6 +247,7 @@ describe('bitmap cache', () => {
 	})
 
 	it('stores, reuses and evicts bitmaps', () => {
+		ctx.receive('BITMAP-CACHE OK BYTES=1000')
 		ctx.receive('KEY-STATE DEVICEID=dev1 CONTROLID=0/0 BITMAP=AAAA BITMAP_ID=one')
 		ctx.receive('KEY-STATE DEVICEID=dev1 CONTROLID=0/1 BITMAP_ID=one')
 		ctx.receive('KEY-STATE DEVICEID=dev1 CONTROLID=0/0 BITMAP=BBBB')
@@ -242,7 +258,53 @@ describe('bitmap cache', () => {
 		expect(ctx.draws.map((d) => d.image)).toEqual(['AAAA', 'AAAA', 'BBBB', 'AAAA', undefined])
 	})
 
+	it('does not store bitmaps before Companion has confirmed a budget', () => {
+		ctx.receive('KEY-STATE DEVICEID=dev1 CONTROLID=0/0 BITMAP=AAAA BITMAP_ID=one')
+		ctx.receive('KEY-STATE DEVICEID=dev1 CONTROLID=0/1 BITMAP_ID=one')
+
+		expect(ctx.draws.map((d) => d.image)).toEqual(['AAAA', undefined])
+		expect(ctx.sent.filter((m) => m.command === 'BITMAP-COST')).toEqual([])
+	})
+
+	it('keeps using the cache until Companion confirms it is turned off', async () => {
+		ctx.client.setBitmapCacheBitmapsPerButton(5)
+		ctx.client.addDevice('dev1', 'Test', DEVICE_PROPS)
+		await flush()
+		ctx.receive(`BITMAP-CACHE OK BYTES=${BYTES_PER_FRAME * 5}`)
+
+		ctx.client.setBitmapCacheBitmapsPerButton(0)
+		await flush()
+		// Sent by Companion before it received the budget of 0
+		ctx.receive('KEY-STATE DEVICEID=dev1 CONTROLID=0/0 BITMAP=AAAA BITMAP_ID=one')
+		ctx.receive('KEY-STATE DEVICEID=dev1 CONTROLID=0/1 BITMAP_ID=one')
+		ctx.receive('BITMAP-EVICT ALL=1')
+		ctx.receive('BITMAP-CACHE OK BYTES=0')
+		ctx.receive('KEY-STATE DEVICEID=dev1 CONTROLID=0/0 BITMAP=BBBB BITMAP_ID=two')
+		ctx.receive('KEY-STATE DEVICEID=dev1 CONTROLID=0/1 BITMAP_ID=two')
+
+		expect(ctx.draws.map((d) => d.image)).toEqual(['AAAA', 'AAAA', 'BBBB', undefined])
+	})
+
+	it('stops storing bitmaps when Companion goes well over the budget', () => {
+		ctx.receive('BITMAP-CACHE OK BYTES=10')
+		const twelve = 'A'.repeat(12)
+		ctx.receive(`KEY-STATE DEVICEID=dev1 CONTROLID=0/0 BITMAP=${twelve} BITMAP_ID=one`)
+		// Replacing a bitmap doesn't count it twice
+		ctx.receive(`KEY-STATE DEVICEID=dev1 CONTROLID=0/0 BITMAP=${twelve} BITMAP_ID=one`)
+		ctx.receive(`KEY-STATE DEVICEID=dev1 CONTROLID=0/0 BITMAP=${'B'.repeat(12)} BITMAP_ID=two`)
+		ctx.receive('KEY-STATE DEVICEID=dev1 CONTROLID=0/1 BITMAP_ID=one')
+		ctx.receive('KEY-STATE DEVICEID=dev1 CONTROLID=0/1 BITMAP_ID=two')
+
+		// Evicting makes room again
+		ctx.receive('BITMAP-EVICT BITMAP_IDS=one')
+		ctx.receive(`KEY-STATE DEVICEID=dev1 CONTROLID=0/0 BITMAP=${'C'.repeat(12)} BITMAP_ID=three`)
+		ctx.receive('KEY-STATE DEVICEID=dev1 CONTROLID=0/1 BITMAP_ID=three')
+
+		expect(ctx.draws.map((d) => d.image?.[0])).toEqual(['A', 'A', 'B', 'A', undefined, 'C', 'C'])
+	})
+
 	it('evicts everything', () => {
+		ctx.receive('BITMAP-CACHE OK BYTES=1000')
 		ctx.receive('KEY-STATE DEVICEID=dev1 CONTROLID=0/0 BITMAP=AAAA BITMAP_ID=one')
 		ctx.receive('BITMAP-EVICT ALL=1')
 		ctx.receive('KEY-STATE DEVICEID=dev1 CONTROLID=0/1 BITMAP_ID=one')
@@ -251,6 +313,7 @@ describe('bitmap cache', () => {
 	})
 
 	it('reports the cost of compressed bitmaps only', () => {
+		ctx.receive('BITMAP-CACHE OK BYTES=1000')
 		const dataUrl = 'data:image/png;base64,AAAA'
 		ctx.receive(`KEY-STATE DEVICEID=dev1 CONTROLID=0/0 BITMAP=${dataUrl} BITMAP_ID=png`)
 		ctx.receive('KEY-STATE DEVICEID=dev1 CONTROLID=0/0 BITMAP=AAAA BITMAP_ID=rgb')
@@ -261,6 +324,7 @@ describe('bitmap cache', () => {
 	})
 
 	it('forgets the cache when the connection restarts', () => {
+		ctx.receive('BITMAP-CACHE OK BYTES=1000')
 		ctx.receive('KEY-STATE DEVICEID=dev1 CONTROLID=0/0 BITMAP=AAAA BITMAP_ID=one')
 		ctx.receive('BEGIN CompanionVersion=5.2.0 ApiVersion=1.16.0')
 		ctx.receive('KEY-STATE DEVICEID=dev1 CONTROLID=0/1 BITMAP_ID=one')
