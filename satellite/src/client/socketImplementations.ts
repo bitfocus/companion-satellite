@@ -76,10 +76,11 @@ export class CompanionSatelliteWsClient implements ICompanionSatelliteClient {
 		this.#socket.send(data)
 	}
 	end(): void {
-		this.#socket.terminate()
+		this.#socket.close()
 	}
 	destroy(): void {
-		this.#socket.close()
+		// close() would wait up to 30s for the other end to reply, which it won't when the connection has gone
+		this.#socket.terminate()
 	}
 }
 
