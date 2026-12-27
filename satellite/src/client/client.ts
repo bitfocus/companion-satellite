@@ -58,6 +58,28 @@ const BITMAP_CACHE_LIMIT_FACTOR = 2
 
 export interface CompanionSatelliteClientOptions {
 	debug?: boolean
+	/** @internal Allows the transport to be replaced in tests */
+	socketFactory?: CompanionSatelliteSocketFactory
+}
+
+export type CompanionSatelliteSocketFactory = (
+	options: ICompanionSatelliteClientOptions,
+	details: SomeConnectionDetails,
+) => ICompanionSatelliteClient
+
+function createCompanionSatelliteSocket(
+	options: ICompanionSatelliteClientOptions,
+	details: SomeConnectionDetails,
+): ICompanionSatelliteClient {
+	switch (details.mode) {
+		case 'tcp':
+			return new CompanionSatelliteTcpClient(options, details)
+		case 'ws':
+			return new CompanionSatelliteWsClient(options, details)
+		default:
+			assertNever(details)
+			throw new Error('Invalid connection mode')
+	}
 }
 
 export interface CompanionSatelliteClientDrawProps {
@@ -137,6 +159,7 @@ export type CompanionSatelliteClientEvents = {
 
 export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteClientEvents> {
 	private readonly debug: boolean
+	private readonly socketFactory: CompanionSatelliteSocketFactory
 	private socket: ICompanionSatelliteClient | undefined
 
 	private readonly lineBuffer = new SatelliteLineBuffer(MAX_LINE_LENGTH)
@@ -267,14 +290,17 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		super()
 
 		this.debug = !!options.debug
+		this.socketFactory = options.socketFactory ?? createCompanionSatelliteSocket
 
 		// Don't auto initSocket, as that can trigger an uncaught error
 	}
 
 	private initSocket(): void {
 		if (this.socket) {
-			this.socket.destroy()
+			const oldSocket = this.socket
 			this.socket = undefined
+			this.resetConnectionState()
+			oldSocket.destroy()
 		}
 
 		if (!this._connectionDetails) {
@@ -282,37 +308,24 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 			return
 		}
 
+		// Events from a socket which has been replaced or disconnected are ignored, as they would otherwise
+		// affect the state of the current connection
 		const socketOptions: ICompanionSatelliteClientOptions = {
 			onError: (e) => {
+				if (this.socket !== socket) return
 				this.emit('error', e)
 			},
 			onClose: () => {
+				if (this.socket !== socket) return
+				this.socket = undefined
+
 				if (this.debug) {
 					this.emit('log', 'Connection closed')
 				}
 
-				this._registeredDevices.clear()
-				this._pendingDevices.clear()
+				this.resetConnectionState()
 
-				this._supportsSubscriptions = false
-				this._companionBitmapFormats = []
-				this.resetBitmapCache()
-				this._pendingConnected = false
-				this._handshakeComplete = false
-				if (this._connected) {
-					this.emit('disconnected')
-				} else {
-					this._companionUnsupported = false
-				}
-				this._connected = false
-				this.lineBuffer.clear()
-
-				if (this._pingInterval) {
-					clearInterval(this._pingInterval)
-					this._pingInterval = undefined
-				}
-
-				if (!this._retryConnectTimeout && this.socket === socket) {
+				if (!this._retryConnectTimeout && this._connectionActive) {
 					this._retryConnectTimeout = setTimeout(
 						() => {
 							this._retryConnectTimeout = undefined
@@ -323,8 +336,16 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 					)
 				}
 			},
-			onData: (d) => this._handleReceivedData(d),
+			onData: (d) => {
+				if (this.socket !== socket) return
+				this._handleReceivedData(d)
+			},
 			onConnect: () => {
+				if (this.socket !== socket) {
+					socket.destroy()
+					return
+				}
+
 				if (this.debug) {
 					this.emit('log', 'Connected')
 				}
@@ -341,32 +362,40 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 					this._pingInterval = setInterval(() => this.sendPing(), PING_INTERVAL)
 				}
 
-				if (!this.socket) {
-					// should never hit, but just in case
-					this.disconnect()
-					return
-				}
-
 				// 'connected' gets emitted once we receive 'Begin'
 			},
 		}
 
-		let socket: ICompanionSatelliteClient
-		switch (this._connectionDetails.mode) {
-			case 'tcp':
-				socket = new CompanionSatelliteTcpClient(socketOptions, this._connectionDetails)
-				break
-			case 'ws':
-				socket = new CompanionSatelliteWsClient(socketOptions, this._connectionDetails)
-				break
-			default:
-				assertNever(this._connectionDetails)
-				this.socket = undefined
-				throw new Error('Invalid connection mode')
-		}
+		const socket = this.socketFactory(socketOptions, this._connectionDetails)
 		this.socket = socket
 
 		this.emit('log', `Connecting to ${formatConnectionUrl(this._connectionDetails)}`)
+	}
+
+	/**
+	 * Forget the state of the current connection, once its socket has been closed or replaced
+	 */
+	private resetConnectionState(): void {
+		this._registeredDevices.clear()
+		this._pendingDevices.clear()
+
+		this._supportsSubscriptions = false
+		this._companionBitmapFormats = []
+		this.resetBitmapCache()
+		this._pendingConnected = false
+		this._handshakeComplete = false
+		if (this._connected) {
+			this.emit('disconnected')
+		} else {
+			this._companionUnsupported = false
+		}
+		this._connected = false
+		this.lineBuffer.clear()
+
+		if (this._pingInterval) {
+			clearInterval(this._pingInterval)
+			this._pingInterval = undefined
+		}
 	}
 
 	private sendPing(): void {
@@ -409,21 +438,21 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 			delete this._retryConnectTimeout
 		}
 
-		if (this._pingInterval) {
-			clearInterval(this._pingInterval)
-			delete this._pingInterval
-		}
+		const socket = this.socket
+		if (!socket) return
 
-		if (!this._connected) {
-			return
-		}
+		// A socket which hasn't connected yet can only be abandoned, as end() would wait for it to connect
+		const connected = this._connected
 
-		try {
-			this.socket?.end()
-			this.socket = undefined
-		} catch (e) {
-			this.socket = undefined
-			throw e
+		// Reset the state now rather than when the socket reports being closed, as that may take a while
+		// (or never happen if the network has gone away). Any events from the socket are ignored from here
+		this.socket = undefined
+		this.resetConnectionState()
+
+		if (connected) {
+			socket.end()
+		} else {
+			socket.destroy()
 		}
 	}
 
