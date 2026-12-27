@@ -57,21 +57,28 @@ export function compileConfig(appConfig: Conf<SatelliteConfig>): ApiConfigData {
 	}
 }
 
+/**
+ * Save a config update. This is all or nothing: if any value is rejected by the schema, none of them are saved
+ */
 export function updateConfig(appConfig: SatelliteConfigInstance, newConfig: ApiConfigDataUpdateElectron): void {
-	if (newConfig.protocol !== undefined) appConfig.set('remoteProtocol', newConfig.protocol)
-	if (newConfig.host !== undefined) appConfig.set('remoteIp', newConfig.host)
-	if (newConfig.port !== undefined) appConfig.set('remotePort', newConfig.port)
-	if (newConfig.wsAddress !== undefined) appConfig.set('remoteWsAddress', newConfig.wsAddress)
+	const changes: Partial<SatelliteConfig> = {}
 
-	if (newConfig.httpEnabled !== undefined) appConfig.set('restEnabled', newConfig.httpEnabled)
-	if (newConfig.httpPort !== undefined) appConfig.set('restPort', newConfig.httpPort)
+	if (newConfig.protocol !== undefined) changes.remoteProtocol = newConfig.protocol
+	if (newConfig.host !== undefined) changes.remoteIp = newConfig.host
+	if (newConfig.port !== undefined) changes.remotePort = newConfig.port
+	if (newConfig.wsAddress !== undefined) changes.remoteWsAddress = newConfig.wsAddress
 
-	if (newConfig.mdnsEnabled !== undefined) appConfig.set('mdnsEnabled', newConfig.mdnsEnabled)
-	if (newConfig.installationName !== undefined) appConfig.set('installationName', newConfig.installationName)
+	if (newConfig.httpEnabled !== undefined) changes.restEnabled = newConfig.httpEnabled
+	if (newConfig.httpPort !== undefined) changes.restPort = newConfig.httpPort
 
-	if (newConfig.detailedUsageEnabled !== undefined)
-		appConfig.set('detailedUsageEnabled', newConfig.detailedUsageEnabled)
-	if (newConfig.bitmapCacheSize !== undefined) appConfig.set('bitmapCacheSize', newConfig.bitmapCacheSize)
+	if (newConfig.mdnsEnabled !== undefined) changes.mdnsEnabled = newConfig.mdnsEnabled
+	if (newConfig.installationName !== undefined) changes.installationName = newConfig.installationName
+
+	if (newConfig.detailedUsageEnabled !== undefined) changes.detailedUsageEnabled = newConfig.detailedUsageEnabled
+	if (newConfig.bitmapCacheSize !== undefined) changes.bitmapCacheSize = newConfig.bitmapCacheSize
+
+	// A single set validates and writes everything at once
+	if (Object.keys(changes).length > 0) appConfig.set(changes)
 }
 
 export function updateSurfacePluginsEnabledConfig(

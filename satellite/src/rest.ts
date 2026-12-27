@@ -125,7 +125,7 @@ export class RestServer {
 
 				const protocol = body.protocol
 				if (protocol !== undefined) {
-					if (typeof protocol === 'string') {
+					if (protocol === 'tcp' || protocol === 'ws') {
 						partialConfig.protocol = protocol
 					} else {
 						return reject('Invalid protocol')
@@ -143,7 +143,7 @@ export class RestServer {
 
 				if (body.port !== undefined) {
 					const port = Number(body.port)
-					if (isNaN(port) || port <= 0 || port > 65535) {
+					if (!Number.isInteger(port) || port <= 0 || port > 65535) {
 						return reject('Invalid port')
 					} else {
 						partialConfig.port = port
@@ -205,7 +205,12 @@ export class RestServer {
 				delete tmpPartialConfig.httpEnabled
 				delete tmpPartialConfig.httpPort
 
-				updateConfig(this.appConfig, partialConfig)
+				try {
+					updateConfig(this.appConfig, partialConfig)
+				} catch (e) {
+					// The config schema caught something the checks above did not. Nothing has been saved
+					return reject(`Invalid config: ${e instanceof Error ? e.message : String(e)}`)
+				}
 				ctx.body = compileConfig(this.appConfig)
 			}
 		})
