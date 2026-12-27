@@ -41,6 +41,10 @@ const PING_IDLE_TIMEOUT = 1000 // Pings are allowed to be late if another packet
 const PING_INTERVAL = 100
 const RECONNECT_DELAY = 1000
 const RECONNECT_DELAY_UNSUPPORTED = 30000
+/** How long connecting and completing the handshake (BEGIN, and CAPS when expected) may take */
+const HANDSHAKE_TIMEOUT = 10000
+/** How long Companion has to reply to ADD-DEVICE, before the device is retried */
+const DEVICE_REGISTRATION_TIMEOUT = 10000
 
 const MINIMUM_PROTOCOL_VERSION = '1.7.0' // Companion 3.4
 
@@ -58,6 +62,28 @@ const BITMAP_CACHE_LIMIT_FACTOR = 2
 
 export interface CompanionSatelliteClientOptions {
 	debug?: boolean
+	/** @internal Allows the transport to be replaced in tests */
+	socketFactory?: CompanionSatelliteSocketFactory
+}
+
+export type CompanionSatelliteSocketFactory = (
+	options: ICompanionSatelliteClientOptions,
+	details: SomeConnectionDetails,
+) => ICompanionSatelliteClient
+
+function createCompanionSatelliteSocket(
+	options: ICompanionSatelliteClientOptions,
+	details: SomeConnectionDetails,
+): ICompanionSatelliteClient {
+	switch (details.mode) {
+		case 'tcp':
+			return new CompanionSatelliteTcpClient(options, details)
+		case 'ws':
+			return new CompanionSatelliteWsClient(options, details)
+		default:
+			assertNever(details)
+			throw new Error('Invalid connection mode')
+	}
 }
 
 export interface CompanionSatelliteClientDrawProps {
@@ -137,11 +163,13 @@ export type CompanionSatelliteClientEvents = {
 
 export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteClientEvents> {
 	private readonly debug: boolean
+	private readonly socketFactory: CompanionSatelliteSocketFactory
 	private socket: ICompanionSatelliteClient | undefined
 
 	private readonly lineBuffer = new SatelliteLineBuffer(MAX_LINE_LENGTH)
 
 	private _pingInterval: NodeJS.Timeout | undefined
+	private _handshakeTimeout: NodeJS.Timeout | undefined
 	private _pingUnackedCount = 0
 	private _lastReceivedAt = 0
 	private _connected = false
@@ -150,7 +178,10 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 	private _connectionDetails: SomeConnectionDetails = { mode: 'tcp', host: '', port: DEFAULT_TCP_PORT }
 
 	private _registeredDevices = new Set<string>()
-	private _pendingDevices = new Map<string, number>() // Time submitted
+	/** Devices waiting for a reply to ADD-DEVICE, with the timeout for giving up on it */
+	private readonly _pendingDevices = new Map<string, NodeJS.Timeout>()
+	/** Devices which have been removed, whose replies to ADD-DEVICE could still arrive */
+	private readonly _removedDevices = new Set<string>()
 
 	private _companionVersion: string | null = null
 	private _companionApiVersion: string | null = null
@@ -267,14 +298,17 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		super()
 
 		this.debug = !!options.debug
+		this.socketFactory = options.socketFactory ?? createCompanionSatelliteSocket
 
 		// Don't auto initSocket, as that can trigger an uncaught error
 	}
 
 	private initSocket(): void {
 		if (this.socket) {
-			this.socket.destroy()
+			const oldSocket = this.socket
 			this.socket = undefined
+			this.resetConnectionState()
+			oldSocket.destroy()
 		}
 
 		if (!this._connectionDetails) {
@@ -282,37 +316,24 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 			return
 		}
 
+		// Events from a socket which has been replaced or disconnected are ignored, as they would otherwise
+		// affect the state of the current connection
 		const socketOptions: ICompanionSatelliteClientOptions = {
 			onError: (e) => {
+				if (this.socket !== socket) return
 				this.emit('error', e)
 			},
 			onClose: () => {
+				if (this.socket !== socket) return
+				this.socket = undefined
+
 				if (this.debug) {
 					this.emit('log', 'Connection closed')
 				}
 
-				this._registeredDevices.clear()
-				this._pendingDevices.clear()
+				this.resetConnectionState()
 
-				this._supportsSubscriptions = false
-				this._companionBitmapFormats = []
-				this.resetBitmapCache()
-				this._pendingConnected = false
-				this._handshakeComplete = false
-				if (this._connected) {
-					this.emit('disconnected')
-				} else {
-					this._companionUnsupported = false
-				}
-				this._connected = false
-				this.lineBuffer.clear()
-
-				if (this._pingInterval) {
-					clearInterval(this._pingInterval)
-					this._pingInterval = undefined
-				}
-
-				if (!this._retryConnectTimeout && this.socket === socket) {
+				if (!this._retryConnectTimeout && this._connectionActive) {
 					this._retryConnectTimeout = setTimeout(
 						() => {
 							this._retryConnectTimeout = undefined
@@ -323,14 +344,22 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 					)
 				}
 			},
-			onData: (d) => this._handleReceivedData(d),
+			onData: (d) => {
+				if (this.socket !== socket) return
+				this._handleReceivedData(d)
+			},
 			onConnect: () => {
+				if (this.socket !== socket) {
+					socket.destroy()
+					return
+				}
+
 				if (this.debug) {
 					this.emit('log', 'Connected')
 				}
 
 				this._registeredDevices.clear()
-				this._pendingDevices.clear()
+				this.clearPendingDevices()
 
 				this._connected = true
 				this._handshakeComplete = false
@@ -341,32 +370,60 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 					this._pingInterval = setInterval(() => this.sendPing(), PING_INTERVAL)
 				}
 
-				if (!this.socket) {
-					// should never hit, but just in case
-					this.disconnect()
-					return
-				}
-
 				// 'connected' gets emitted once we receive 'Begin'
 			},
 		}
 
-		let socket: ICompanionSatelliteClient
-		switch (this._connectionDetails.mode) {
-			case 'tcp':
-				socket = new CompanionSatelliteTcpClient(socketOptions, this._connectionDetails)
-				break
-			case 'ws':
-				socket = new CompanionSatelliteWsClient(socketOptions, this._connectionDetails)
-				break
-			default:
-				assertNever(this._connectionDetails)
-				this.socket = undefined
-				throw new Error('Invalid connection mode')
-		}
+		const socket = this.socketFactory(socketOptions, this._connectionDetails)
 		this.socket = socket
 
+		// Pings can be answered without the handshake ever completing, and connecting over tcp can take minutes
+		// to fail when the network is down, so give up on the connection if it isn't ready in time
+		this.clearHandshakeTimeout()
+		this._handshakeTimeout = setTimeout(() => {
+			this._handshakeTimeout = undefined
+			if (this.socket !== socket) return
+
+			this.emit('log', 'Timed out connecting to Companion, reconnecting')
+			socket.destroy()
+		}, HANDSHAKE_TIMEOUT)
+
 		this.emit('log', `Connecting to ${formatConnectionUrl(this._connectionDetails)}`)
+	}
+
+	private clearHandshakeTimeout(): void {
+		if (this._handshakeTimeout) {
+			clearTimeout(this._handshakeTimeout)
+			this._handshakeTimeout = undefined
+		}
+	}
+
+	/**
+	 * Forget the state of the current connection, once its socket has been closed or replaced
+	 */
+	private resetConnectionState(): void {
+		this._registeredDevices.clear()
+		this.clearPendingDevices()
+		this._removedDevices.clear()
+
+		this._supportsSubscriptions = false
+		this._companionBitmapFormats = []
+		this.resetBitmapCache()
+		this._pendingConnected = false
+		this._handshakeComplete = false
+		this.clearHandshakeTimeout()
+		if (this._connected) {
+			this.emit('disconnected')
+		} else {
+			this._companionUnsupported = false
+		}
+		this._connected = false
+		this.lineBuffer.clear()
+
+		if (this._pingInterval) {
+			clearInterval(this._pingInterval)
+			this._pingInterval = undefined
+		}
 	}
 
 	private sendPing(): void {
@@ -409,21 +466,21 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 			delete this._retryConnectTimeout
 		}
 
-		if (this._pingInterval) {
-			clearInterval(this._pingInterval)
-			delete this._pingInterval
-		}
+		const socket = this.socket
+		if (!socket) return
 
-		if (!this._connected) {
-			return
-		}
+		// A socket which hasn't connected yet can only be abandoned, as end() would wait for it to connect
+		const connected = this._connected
 
-		try {
-			this.socket?.end()
-			this.socket = undefined
-		} catch (e) {
-			this.socket = undefined
-			throw e
+		// Reset the state now rather than when the socket reports being closed, as that may take a while
+		// (or never happen if the network has gone away). Any events from the socket are ignored from here
+		this.socket = undefined
+		this.resetConnectionState()
+
+		if (connected) {
+			socket.end()
+		} else {
+			socket.destroy()
 		}
 	}
 
@@ -578,7 +635,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 			this.completeConnection()
 		}
 		// For API >= 1.10.0, CAPS is required by spec — wait for it unconditionally.
-		// If it never arrives the ping-timeout will disconnect and trigger a reconnect.
+		// If it never arrives the handshake timeout will disconnect and trigger a reconnect.
 	}
 
 	private handleState(params: ParsedParams): void {
@@ -753,27 +810,75 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 	}
 
 	private handleAddedDevice(params: ParsedParams): void {
+		const deviceId = typeof params.DEVICEID === 'string' ? params.DEVICEID : undefined
+		if (deviceId && this._removedDevices.has(deviceId)) {
+			this.emit('log', `Ignoring reply to ADD-DEVICE for removed device: ${deviceId}`)
+			return
+		}
+		if (deviceId && this._registeredDevices.has(deviceId)) {
+			// When a reply took so long that ADD-DEVICE was retried, the reply to the retry arrives once it has been added
+			this.emit('log', `Ignoring reply to ADD-DEVICE for already added device: ${deviceId}`)
+			return
+		}
+		if (deviceId) this.clearPendingDevice(deviceId)
+
 		if (!params.OK || params.ERROR) {
 			this.emit('log', `Add device failed: ${JSON.stringify(params)}`)
-			if (typeof params.DEVICEID === 'string') {
-				if (this._deviceBitmapBytes.delete(params.DEVICEID)) this.scheduleBitmapCacheUpdate()
+			if (deviceId) {
+				if (this._deviceBitmapBytes.delete(deviceId)) this.scheduleBitmapCacheUpdate()
 
-				this.emit('deviceErrored', {
-					deviceId: params.DEVICEID,
-					message: `${params.MESSAGE || 'Unknown Error'}`,
-				})
+				this.emit('deviceErrored', { deviceId, message: `${params.MESSAGE || 'Unknown Error'}` })
 			}
 			return
 		}
-		if (typeof params.DEVICEID !== 'string') {
+		if (!deviceId) {
 			this.emit('log', 'Missing DEVICEID in ADD-DEVICE response')
 			return
 		}
 
-		this._registeredDevices.add(params.DEVICEID)
-		this._pendingDevices.delete(params.DEVICEID)
+		this._registeredDevices.add(deviceId)
 
-		this.emit('newDevice', { deviceId: params.DEVICEID })
+		this.emit('newDevice', { deviceId })
+	}
+
+	/**
+	 * Send ADD-DEVICE, giving up on it if Companion doesn't reply in time so that it can be retried
+	 */
+	private sendDeviceRegistration(deviceId: string, args: SatelliteMessageArgs): void {
+		// A value which can't be sent won't be fixed by retrying, so let this throw to the caller
+		const message = formatSatelliteMessage('ADD-DEVICE', null, deviceId, args)
+
+		this._removedDevices.delete(deviceId)
+
+		// Mark it as pending before sending, in case the reply is handled synchronously
+		this.clearPendingDevice(deviceId)
+		this._pendingDevices.set(
+			deviceId,
+			setTimeout(() => {
+				this._pendingDevices.delete(deviceId)
+
+				// The bitmap cache budget is kept for the device, as it gets retried shortly
+				this.emit('log', `Add device timed out: ${deviceId}`)
+				this.emit('deviceErrored', { deviceId, message: 'Timed out waiting for Companion to add device' })
+			}, DEVICE_REGISTRATION_TIMEOUT),
+		)
+
+		try {
+			this.socket?.write(message)
+		} catch (e) {
+			this.clearPendingDevice(deviceId)
+			throw e
+		}
+	}
+
+	private clearPendingDevice(deviceId: string): void {
+		clearTimeout(this._pendingDevices.get(deviceId))
+		this._pendingDevices.delete(deviceId)
+	}
+
+	private clearPendingDevices(): void {
+		for (const timeout of this._pendingDevices.values()) clearTimeout(timeout)
+		this._pendingDevices.clear()
 	}
 
 	private handleCaps(params: ParsedParams): void {
@@ -814,6 +919,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 	private completeConnection(): void {
 		if (!this._pendingConnected) return
 		this._pendingConnected = false
+		this.clearHandshakeTimeout()
 		const socket = this.socket
 		setImmediate(() => {
 			if (!this._connected || this.socket !== socket) return
@@ -938,17 +1044,14 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 			throw new Error('Device is already registered')
 		}
 
-		const pendingTime = this._pendingDevices.get(deviceId)
-		if (pendingTime && pendingTime > Date.now() - 10000) {
+		// This is given up on if Companion doesn't reply in time, so it can't get stuck here
+		if (this._pendingDevices.has(deviceId)) {
 			throw new Error('Device is already being added')
 		}
-		if (pendingTime) this._pendingDevices.delete(deviceId)
 
 		// Wait for the handshake, as the capability flags are not valid until then. Any surfaces opened
 		// before then get registered by the 'connected' handler.
 		if (this._handshakeComplete && this.socket) {
-			this._pendingDevices.set(deviceId, Date.now())
-
 			const transferVariables = Buffer.from(JSON.stringify(props.transferVariables ?? [])).toString('base64')
 
 			const neededColours = new Set<string>()
@@ -1009,7 +1112,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 				this._deviceBitmapBytes.set(deviceId, calculateBitmapBytesPerFrame(manifest))
 				this.scheduleBitmapCacheUpdate()
 
-				this.sendMessage('ADD-DEVICE', null, deviceId, {
+				this.sendDeviceRegistration(deviceId, {
 					LAYOUT_MANIFEST: Buffer.from(JSON.stringify(manifest)).toString('base64'),
 					...commonProps,
 					...serialArgs,
@@ -1022,7 +1125,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 				const needsText = Object.values(props.surfaceManifest.stylePresets).some((s) => !!s.text)
 				const needsTextStyle = Object.values(props.surfaceManifest.stylePresets).some((s) => !!s.textStyle)
 
-				this.sendMessage('ADD-DEVICE', null, deviceId, {
+				this.sendDeviceRegistration(deviceId, {
 					KEYS_TOTAL: props.gridSize.columns * props.gridSize.rows,
 					KEYS_PER_ROW: props.gridSize.columns,
 					BITMAPS: props.fallbackBitmapSize,
@@ -1038,7 +1141,8 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 	public removeDevice(deviceId: string): void {
 		if (this._connected && this.socket) {
 			this._registeredDevices.delete(deviceId)
-			this._pendingDevices.delete(deviceId)
+			this.clearPendingDevice(deviceId)
+			this._removedDevices.add(deviceId)
 
 			if (this._deviceBitmapBytes.delete(deviceId)) this.scheduleBitmapCacheUpdate()
 
