@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file. See [Convential Commits](https://www.conventionalcommits.org/en/v1.0.0/#specification) for commit guidelines.
 
+## [3.10.0](https://github.com/bitfocus/companion-satellite/compare/v3.9.1...v3.10.0) (2026-12-27)
+
+
+### Features
+
+* cache bitmaps sent by companion (satellite api 1.16) ([#391](https://github.com/bitfocus/companion-satellite/issues/391)) ([9904cc2](https://github.com/bitfocus/companion-satellite/commit/9904cc2243fa94aaf4efdddd186c17584658b1de))
+
+
+### Bug Fixes
+
+* **build:** sign native code in Windows builds ([9af00e8](https://github.com/bitfocus/companion-satellite/commit/9af00e85f1aba23bd7317f702463f16fb3809e9a))
+* close websocket connections immediately when they time out ([984627c](https://github.com/bitfocus/companion-satellite/commit/984627c1c487a58cf4ef22f49fed8be4b15fed1c))
+* harden reconnect and device registration recovery ([a961a98](https://github.com/bitfocus/companion-satellite/commit/a961a987a3c778d28ae31061cd11765083da014c))
+* ignore events from superseded connections ([a9cf186](https://github.com/bitfocus/companion-satellite/commit/a9cf1866095221731336d2a56d37c328cdc1e8a2))
+* log errors in replies from companion instead of ignoring them ([ac1bc5e](https://github.com/bitfocus/companion-satellite/commit/ac1bc5e441a1216c123c731e8193d7550f46629c))
+* reconnect when connecting to companion does not complete ([5a7b8f9](https://github.com/bitfocus/companion-satellite/commit/5a7b8f9e5f6f43bf616c511f0ce2a84f35f4ffc3))
+* retry adding a device when companion does not reply to ADD-DEVICE ([a01adde](https://github.com/bitfocus/companion-satellite/commit/a01adde0788ca614d87c9320719e0cf01f2b6f39))
+
 ## [3.9.1](https://github.com/bitfocus/companion-satellite/compare/v3.9.0...v3.9.1) (2026-12-17)
 
 
