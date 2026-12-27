@@ -134,6 +134,74 @@ describe('CompanionSatelliteClient connection recovery', () => {
 		expect(sockets).toHaveLength(1)
 	})
 
+	it('reconnects when the handshake never completes, even while pings are answered', async () => {
+		const { client, sockets } = createClient()
+
+		await client.connect(CONNECTION)
+		sockets[0].connect()
+
+		// Answer the pings, so that the ping timeout doesn't fire
+		const pong = setInterval(() => sockets[0].receive('PONG'), 100)
+		await vi.advanceTimersByTimeAsync(9999)
+		expect(sockets[0].destroyed).toBe(false)
+
+		await vi.advanceTimersByTimeAsync(1)
+		clearInterval(pong)
+		expect(sockets[0].destroyed).toBe(true)
+
+		sockets[0].close()
+		await vi.advanceTimersByTimeAsync(1000)
+		expect(sockets).toHaveLength(2)
+	})
+
+	it('reconnects when connecting takes too long', async () => {
+		const { client, sockets } = createClient()
+
+		await client.connect(CONNECTION)
+
+		await vi.advanceTimersByTimeAsync(10000)
+		expect(sockets[0].destroyed).toBe(true)
+
+		sockets[0].close()
+		await vi.advanceTimersByTimeAsync(1000)
+		expect(sockets).toHaveLength(2)
+	})
+
+	it('reconnects when CAPS never arrives', async () => {
+		const { client, sockets } = createClient()
+
+		await client.connect(CONNECTION)
+		sockets[0].connect()
+		sockets[0].receive('BEGIN CompanionVersion=4.0.0 ApiVersion=1.10.0')
+
+		// Answer the pings, so that the ping timeout doesn't fire
+		const pong = setInterval(() => sockets[0].receive('PONG'), 100)
+		await vi.advanceTimersByTimeAsync(9999)
+		expect(sockets[0].destroyed).toBe(false)
+
+		await vi.advanceTimersByTimeAsync(1)
+		clearInterval(pong)
+		expect(sockets[0].destroyed).toBe(true)
+	})
+
+	it('keeps the connection once the handshake completes', async () => {
+		const { client, sockets } = createClient()
+		const connected = vi.fn()
+		client.on('connected', connected)
+
+		await client.connect(CONNECTION)
+		sockets[0].connect()
+		sockets[0].receive('BEGIN CompanionVersion=4.0.0 ApiVersion=1.10.0')
+		sockets[0].receive('CAPS')
+
+		const pong = setInterval(() => sockets[0].receive('PONG'), 100)
+		await vi.advanceTimersByTimeAsync(20000)
+		clearInterval(pong)
+
+		expect(connected).toHaveBeenCalledOnce()
+		expect(sockets[0].destroyed).toBe(false)
+	})
+
 	it('destroys a socket which is still connecting on disconnect', async () => {
 		const { client, sockets } = createClient()
 

@@ -41,6 +41,8 @@ const PING_IDLE_TIMEOUT = 1000 // Pings are allowed to be late if another packet
 const PING_INTERVAL = 100
 const RECONNECT_DELAY = 1000
 const RECONNECT_DELAY_UNSUPPORTED = 30000
+/** How long connecting and completing the handshake (BEGIN, and CAPS when expected) may take */
+const HANDSHAKE_TIMEOUT = 10000
 
 const MINIMUM_PROTOCOL_VERSION = '1.7.0' // Companion 3.4
 
@@ -165,6 +167,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 	private readonly lineBuffer = new SatelliteLineBuffer(MAX_LINE_LENGTH)
 
 	private _pingInterval: NodeJS.Timeout | undefined
+	private _handshakeTimeout: NodeJS.Timeout | undefined
 	private _pingUnackedCount = 0
 	private _lastReceivedAt = 0
 	private _connected = false
@@ -369,7 +372,25 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		const socket = this.socketFactory(socketOptions, this._connectionDetails)
 		this.socket = socket
 
+		// Pings can be answered without the handshake ever completing, and connecting over tcp can take minutes
+		// to fail when the network is down, so give up on the connection if it isn't ready in time
+		this.clearHandshakeTimeout()
+		this._handshakeTimeout = setTimeout(() => {
+			this._handshakeTimeout = undefined
+			if (this.socket !== socket) return
+
+			this.emit('log', 'Timed out connecting to Companion, reconnecting')
+			socket.destroy()
+		}, HANDSHAKE_TIMEOUT)
+
 		this.emit('log', `Connecting to ${formatConnectionUrl(this._connectionDetails)}`)
+	}
+
+	private clearHandshakeTimeout(): void {
+		if (this._handshakeTimeout) {
+			clearTimeout(this._handshakeTimeout)
+			this._handshakeTimeout = undefined
+		}
 	}
 
 	/**
@@ -384,6 +405,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		this.resetBitmapCache()
 		this._pendingConnected = false
 		this._handshakeComplete = false
+		this.clearHandshakeTimeout()
 		if (this._connected) {
 			this.emit('disconnected')
 		} else {
@@ -607,7 +629,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 			this.completeConnection()
 		}
 		// For API >= 1.10.0, CAPS is required by spec — wait for it unconditionally.
-		// If it never arrives the ping-timeout will disconnect and trigger a reconnect.
+		// If it never arrives the handshake timeout will disconnect and trigger a reconnect.
 	}
 
 	private handleState(params: ParsedParams): void {
@@ -843,6 +865,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 	private completeConnection(): void {
 		if (!this._pendingConnected) return
 		this._pendingConnected = false
+		this.clearHandshakeTimeout()
 		const socket = this.socket
 		setImmediate(() => {
 			if (!this._connected || this.socket !== socket) return
