@@ -252,6 +252,11 @@ jobs:
       # Sign the builds that are kept (main and release tags), or a push whose head commit message contains [build-signed]. Forks and Dependabot runs cannot get the signing secrets.
       SIGN_BUILD: ${{ github.repository == 'bitfocus/companion-satellite' && github.actor != 'dependabot[bot]' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || contains(github.event.head_commit.message, '[build-signed]')) }}
 
+    outputs:
+      targetname: ${{ steps.filenames.outputs.targetname }}
+      longversion: ${{ steps.filenames.outputs.longversion }}
+      signed: ${{ env.SIGN_BUILD }}
+
     steps:
       - name: Check out Git repository
         uses: actions/checkout@v7
@@ -271,8 +276,9 @@ jobs:
           COUNT=$(git rev-list --count HEAD)
           VERSION=$(node -e "console.log(require('./package.json').version)")
 
-          echo "sourcename=electron-output/companion-satellite-x64.exe" >> $GITHUB_OUTPUT
-          echo "targetname=companion-satellite-x64-${COUNT}-${HASH}.exe" >> $GITHUB_OUTPUT
+          TARGETNAME="companion-satellite-x64-${COUNT}-${HASH}.exe"
+          echo "sourcename=electron-output/${TARGETNAME}" >> $GITHUB_OUTPUT
+          echo "targetname=${TARGETNAME}" >> $GITHUB_OUTPUT
           echo "longversion=${VERSION}-${COUNT}+${HASH}" >> $GITHUB_OUTPUT
 
       - name: Run build
@@ -311,6 +317,7 @@ jobs:
           fi
 
           yarn dist win32-x64
+          mv electron-output/companion-satellite-x64.exe "${{ steps.filenames.outputs.sourcename }}"
         env:
           CI: 1
           BF_CODESIGN_ACCESS_TOKEN: ${{ steps.codesign.outputs.access-token }}
@@ -364,7 +371,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           archive: false
-          name: windows-x64
+          name: ${{ steps.filenames.outputs.targetname }}
           path: ${{ steps.filenames.outputs.sourcename }}
           retention-days: 1
 
@@ -380,6 +387,11 @@ jobs:
     env:
       # Sign the builds that are kept (main and release tags), or a push whose head commit message contains [build-signed]. Forks and Dependabot runs cannot get the signing secrets.
       SIGN_BUILD: ${{ github.repository == 'bitfocus/companion-satellite' && github.actor != 'dependabot[bot]' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || contains(github.event.head_commit.message, '[build-signed]')) }}
+
+    outputs:
+      targetname: ${{ steps.filenames.outputs.targetname }}
+      longversion: ${{ steps.filenames.outputs.longversion }}
+      signed: ${{ env.SIGN_BUILD }}
 
     steps:
       - name: Check out Git repository
@@ -400,8 +412,9 @@ jobs:
           COUNT=$(git rev-list --count HEAD)
           VERSION=$(node -e "console.log(require('./package.json').version)")
 
-          echo "sourcename=electron-output/companion-satellite-arm64.exe" >> $GITHUB_OUTPUT
-          echo "targetname=companion-satellite-arm64-${COUNT}-${HASH}.exe" >> $GITHUB_OUTPUT
+          TARGETNAME="companion-satellite-arm64-${COUNT}-${HASH}.exe"
+          echo "sourcename=electron-output/${TARGETNAME}" >> $GITHUB_OUTPUT
+          echo "targetname=${TARGETNAME}" >> $GITHUB_OUTPUT
           echo "longversion=${VERSION}-${COUNT}+${HASH}" >> $GITHUB_OUTPUT
 
       - name: Run build
@@ -440,6 +453,7 @@ jobs:
           fi
 
           yarn dist win32-arm64
+          mv electron-output/companion-satellite-arm64.exe "${{ steps.filenames.outputs.sourcename }}"
         env:
           CI: 1
           BF_CODESIGN_ACCESS_TOKEN: ${{ steps.codesign.outputs.access-token }}
@@ -493,7 +507,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           archive: false
-          name: windows-arm64
+          name: ${{ steps.filenames.outputs.targetname }}
           path: ${{ steps.filenames.outputs.sourcename }}
           retention-days: 1
 
@@ -696,6 +710,28 @@ jobs:
           name: mac-arm
           path: ${{ steps.filenames.outputs.sourcename }}
           retention-days: 1
+
+  Windows-x64-smoke:
+    needs: Windows-x64
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-win32-x64-smoke
+      cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    uses: ./.github/workflows/windows-smoke.yml
+    with:
+      installer: ${{ needs.Windows-x64.outputs.targetname }}
+      runner: windows-latest
+      signed: ${{ needs.Windows-x64.outputs.signed == 'true' }}
+
+  Windows-arm64-smoke:
+    needs: Windows-arm64
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-win32-arm64-smoke
+      cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    uses: ./.github/workflows/windows-smoke.yml
+    with:
+      installer: ${{ needs.Windows-arm64.outputs.targetname }}
+      runner: windows-11-arm
+      signed: ${{ needs.Windows-arm64.outputs.signed == 'true' }}
 
   pi-img:
     runs-on: ubuntu-latest
