@@ -466,7 +466,12 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 			case 'SET-VARIABLE-VALUE':
 			case 'PINCODE-KEY':
 			case 'FIRMWARE-UPDATE-INFO':
-				// Ignore echoes of our own messages
+			case 'CHANGE-PAGE':
+				// Replies to our own messages, only interesting when they report an error
+				if (params.ERROR) {
+					const device = typeof params.DEVICEID === 'string' ? ` for ${params.DEVICEID}` : ''
+					this.emit('log', `${cmd.toUpperCase()}${device} rejected: ${params.MESSAGE || 'Unknown Error'}`)
+				}
 				break
 			default:
 				this.emit('log', `Received unhandled command: ${cmd} ${body}`)
