@@ -123,6 +123,29 @@ describe('bitmap cache', () => {
 		])
 	})
 
+	it('gives each device that goes away the full delay', async () => {
+		ctx.client.setBitmapCacheBitmapsPerButton(5)
+		ctx.client.addDevice('dev1', 'Test', DEVICE_PROPS)
+		ctx.client.addDevice('dev2', 'Test', DEVICE_PROPS)
+		await flush()
+		const budgets = () => ctx.sent.filter((m) => m.command === 'BITMAP-CACHE').map((m) => m.params.BYTES)
+
+		ctx.client.removeDevice('dev1')
+		await flush()
+		vi.advanceTimersByTime(SHRINK_DELAY - 1000)
+		ctx.client.removeDevice('dev2')
+		await flush()
+
+		// dev1's delay has passed, but dev2 has only just gone
+		vi.advanceTimersByTime(1000)
+		await flush()
+		expect(budgets()).toEqual([`${BYTES_PER_FRAME * 5 * 2}`])
+
+		vi.advanceTimersByTime(SHRINK_DELAY - 1000)
+		await flush()
+		expect(budgets()).toEqual([`${BYTES_PER_FRAME * 5 * 2}`, '0'])
+	})
+
 	it('keeps the cache when a device is replugged', async () => {
 		ctx.client.setBitmapCacheBitmapsPerButton(5)
 		ctx.client.addDevice('dev1', 'Test', DEVICE_PROPS)
