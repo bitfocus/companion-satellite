@@ -90,7 +90,15 @@ async function resetOverrideFiles(files: string[]): Promise<void> {
 }
 
 /**
- * Apply the overrides to the config. This throws if the config can't be opened
+ * Whether an error from setting a value is because the value is invalid, rather than because it couldn't be saved
+ */
+function isInvalidValueError(e: unknown): boolean {
+	// conf doesn't export its SchemaViolationError, so it is recognised by its message
+	return e instanceof TypeError || (e instanceof Error && e.message.startsWith('Config schema violation'))
+}
+
+/**
+ * Apply the overrides to the config. This throws if the config can't be opened or written
  */
 function applyOverrides(overrides: Override[]): void {
 	const appConfig = openHeadlessConfig(configFilePath)
@@ -99,7 +107,9 @@ function applyOverrides(overrides: Override[]): void {
 		try {
 			applyOverride(appConfig, key, value)
 		} catch (e) {
-			// Retrying won't fix an invalid value, so this doesn't stop the file being reset
+			// Retrying won't fix an invalid value, so that doesn't stop the file being reset. Anything else, such as the
+			// config failing to write, does, so that it can be tried again next boot
+			if (!isInvalidValueError(e)) throw e
 			console.log(`Unable to apply ${key}=${value}`, e)
 		}
 	}
