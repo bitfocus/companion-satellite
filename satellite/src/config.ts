@@ -150,13 +150,21 @@ export const satelliteConfigSchema: Schema<SatelliteConfig> = {
 	},
 }
 
-export function ensureFieldsPopulated(store: SatelliteConfigInstance): void {
+/**
+ * Fill in any missing fields with their defaults
+ * @param defaultOverrides Defaults to use instead of the ones from the schema
+ */
+export function ensureFieldsPopulated(
+	store: SatelliteConfigInstance,
+	defaultOverrides: Partial<SatelliteConfig> = {},
+): void {
 	// Note: This only does something for electron-store, which has no schema. Conf is populated with the schema defaults
 	for (const [key, schema] of Object.entries<any>(satelliteConfigSchema)) {
 		const typedKey = key as keyof SatelliteConfig
-		if (store.get(typedKey) === undefined && schema.default !== undefined) {
+		const defaultValue = defaultOverrides[typedKey] ?? schema.default
+		if (store.get(typedKey) === undefined && defaultValue !== undefined) {
 			// Ensure values are written to disk
-			store.set({ [typedKey]: schema.default })
+			store.set({ [typedKey]: defaultValue })
 		}
 	}
 

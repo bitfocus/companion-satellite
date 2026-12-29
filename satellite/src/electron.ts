@@ -53,7 +53,10 @@ const appConfig = new electronStore<SatelliteConfig>({
 	// migrations: satelliteConfigMigrations,
 })
 setMaxListeners(0, appConfig.events)
-ensureFieldsPopulated(appConfig)
+ensureFieldsPopulated(appConfig, {
+	// The desktop app is configured through its own window, so the http api is only needed to configure it remotely
+	restEnabled: false,
+})
 
 // const electronUpdater = new ElectronUpdater()
 
