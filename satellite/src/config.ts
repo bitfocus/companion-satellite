@@ -43,6 +43,7 @@ export interface SatelliteConfig {
 
 	restEnabled: boolean
 	restPort: number
+	restAllowAnyHost: boolean
 
 	mdnsEnabled: boolean
 
@@ -98,6 +99,12 @@ export const satelliteConfigSchema: Schema<SatelliteConfig> = {
 		minimum: 1,
 		maximum: 65535,
 		default: 9999,
+	},
+	restAllowAnyHost: {
+		type: 'boolean',
+		description:
+			'Allow the HTTP api to be used through any hostname, rather than only the IP addresses and names of this machine. This makes it possible for websites to change the config, using DNS rebinding',
+		default: false,
 	},
 	mdnsEnabled: {
 		type: 'boolean',

@@ -21,6 +21,7 @@ import {
 	updateSurfacePluginsEnabledConfig,
 } from './apiTypes.js'
 import { createLogger } from './logging.js'
+import { restAccessGuard } from './restGuard.js'
 import type { JsonValue } from 'type-fest'
 
 export class RestServer {
@@ -57,6 +58,8 @@ export class RestServer {
 		this.app.use(serve(webRoot))
 
 		this.router = new Router()
+		// This must come before the routes, so that it runs before them
+		this.router.use(restAccessGuard(() => this.appConfig.get('restAllowAnyHost')))
 
 		//GET
 		this.router.get('/api/host', async (ctx) => {
@@ -182,6 +185,15 @@ export class RestServer {
 						partialConfig.detailedUsageEnabled = detailedUsageEnabled
 					} else {
 						return reject('Invalid detailedUsageEnabled')
+					}
+				}
+
+				const httpAllowAnyHost = body.httpAllowAnyHost
+				if (httpAllowAnyHost !== undefined) {
+					if (typeof httpAllowAnyHost === 'boolean') {
+						partialConfig.httpAllowAnyHost = httpAllowAnyHost
+					} else {
+						return reject('Invalid httpAllowAnyHost')
 					}
 				}
 

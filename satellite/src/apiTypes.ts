@@ -48,6 +48,7 @@ export function compileConfig(appConfig: SatelliteConfigInstance): ApiConfigData
 
 		httpEnabled: appConfig.get('restEnabled'),
 		httpPort: appConfig.get('restPort'),
+		httpAllowAnyHost: appConfig.get('restAllowAnyHost'),
 
 		mdnsEnabled: appConfig.get('mdnsEnabled'),
 
@@ -69,6 +70,7 @@ export function updateConfig(appConfig: SatelliteConfigInstance, newConfig: ApiC
 
 	if (newConfig.httpEnabled !== undefined) changes.restEnabled = newConfig.httpEnabled
 	if (newConfig.httpPort !== undefined) changes.restPort = newConfig.httpPort
+	if (newConfig.httpAllowAnyHost !== undefined) changes.restAllowAnyHost = newConfig.httpAllowAnyHost
 
 	if (newConfig.mdnsEnabled !== undefined) changes.mdnsEnabled = newConfig.mdnsEnabled
 	if (newConfig.installationName !== undefined) changes.installationName = newConfig.installationName

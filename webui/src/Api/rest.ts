@@ -23,11 +23,25 @@ import {
 	updateConfig,
 	updateSurfacePluginsEnabled,
 } from '../../../satellite/src/generated/SatelliteApi/index.js'
+import { reportHostNotAllowed } from './hostNotAllowed.js'
 
 const client = createClient(createConfig({ baseUrl: '/api' }))
 // Transport failures (eg network errors) have no response, rethrow them so they don't look like an error response
 client.interceptors.error.use((error, response) => {
 	if (!response) throw error instanceof Error ? error : new Error(String(error))
+
+	if (
+		response.status === 403 &&
+		typeof error === 'object' &&
+		error !== null &&
+		'code' in error &&
+		error.code === 'HOST_NOT_ALLOWED' &&
+		'error' in error &&
+		typeof error.error === 'string'
+	) {
+		reportHostNotAllowed(error.error)
+	}
+
 	return error
 })
 

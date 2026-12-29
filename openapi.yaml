@@ -218,6 +218,11 @@ components:
       properties:
         error:
           type: string
+        code:
+          type: string
+          description: >-
+            Identifies some errors. HOST_NOT_ALLOWED and CROSS_ORIGIN are returned with a 403 status for requests
+            made by a browser through a hostname that is not allowed (see httpAllowAnyHost), or from another website
       required:
         - error
 
@@ -283,6 +288,9 @@ components:
         httpPort:
           type: number
           description: Port number of the HTTP api. This is readonly in the HTTP api
+        httpAllowAnyHost:
+          type: boolean
+          description: Allow the HTTP api to be used through any hostname, rather than only the IP addresses and names of this machine. Leaving this off protects against websites changing the config using DNS rebinding
       required:
         - protocol
         - host
@@ -294,6 +302,7 @@ components:
         - bitmapCacheSize
         - httpEnabled
         - httpPort
+        - httpAllowAnyHost
 
     ConfigDataUpdate:
       type: object
@@ -327,6 +336,10 @@ components:
           type: string
           enum: ['off', 'low', 'medium', 'high']
           description: Size of the cache of button bitmaps, so that Companion only has to send each one once. The cache grows with the number and resolution of the buttons on the connected surfaces
+
+        httpAllowAnyHost:
+          type: boolean
+          description: Allow the HTTP api to be used through any hostname, rather than only the IP addresses and names of this machine. Leaving this off protects against websites changing the config using DNS rebinding
 
     UpdateInfo:
       oneOf:
