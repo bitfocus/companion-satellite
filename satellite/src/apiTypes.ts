@@ -1,4 +1,3 @@
-import Conf from 'conf'
 import type { CompanionSatelliteClient } from './client/client.js'
 import type { SatelliteConfig, SatelliteConfigInstance } from './config.js'
 import type * as SatelliteApi from './generated/SatelliteApi/index.js'
@@ -38,7 +37,7 @@ export function compileStatus(client: CompanionSatelliteClient): ApiStatusRespon
 	}
 }
 
-export function compileConfig(appConfig: Conf<SatelliteConfig>): ApiConfigData {
+export function compileConfig(appConfig: SatelliteConfigInstance): ApiConfigData {
 	return {
 		protocol: appConfig.get('remoteProtocol'),
 		host: appConfig.get('remoteIp'),
@@ -85,9 +84,11 @@ export function updateSurfacePluginsEnabledConfig(
 	appConfig: SatelliteConfigInstance,
 	newConfig: ApiSurfacePluginsEnabled,
 ): void {
+	const surfacePluginsEnabled = { ...appConfig.get('surfacePluginsEnabled') }
 	for (const [pluginId, enabled] of Object.entries(newConfig)) {
-		appConfig.set(`surfacePluginsEnabled.${pluginId}`, !!enabled)
+		surfacePluginsEnabled[pluginId] = !!enabled
 	}
+	appConfig.set('surfacePluginsEnabled', surfacePluginsEnabled)
 
 	console.log('Updated surfacePluginsEnabled:', appConfig.get('surfacePluginsEnabled'))
 }

@@ -11,7 +11,15 @@ import { randomUUID } from 'crypto'
 
 const nanoidHex = customAlphabet('0123456789abcdef')
 
-export type SatelliteConfigInstance = Conf<SatelliteConfig>
+/**
+ * The config store, limited to the typed overloads of `get` and `set`.
+ * Conf also accepts any other string as a key with any value, so a typo in a key name would quietly save junk
+ */
+export type SatelliteConfigInstance = Omit<Conf<SatelliteConfig>, 'get' | 'set'> & {
+	get<Key extends keyof SatelliteConfig>(key: Key): SatelliteConfig[Key]
+	set<Key extends keyof SatelliteConfig>(key: Key, value: SatelliteConfig[Key]): void
+	set(values: Partial<SatelliteConfig>): void
+}
 
 export type BitmapCacheSize = 'off' | 'low' | 'medium' | 'high'
 
@@ -142,12 +150,13 @@ export const satelliteConfigSchema: Schema<SatelliteConfig> = {
 	},
 }
 
-export function ensureFieldsPopulated(store: Conf<SatelliteConfig>): void {
-	// Note: This doesn't appear to do anything, as Conf is populated with defaults
+export function ensureFieldsPopulated(store: SatelliteConfigInstance): void {
+	// Note: This only does something for electron-store, which has no schema. Conf is populated with the schema defaults
 	for (const [key, schema] of Object.entries<any>(satelliteConfigSchema)) {
-		if (store.get(key) === undefined && schema.default !== undefined) {
+		const typedKey = key as keyof SatelliteConfig
+		if (store.get(typedKey) === undefined && schema.default !== undefined) {
 			// Ensure values are written to disk
-			store.set(key, schema.default)
+			store.set({ [typedKey]: schema.default })
 		}
 	}
 
@@ -159,7 +168,10 @@ export function ensureFieldsPopulated(store: Conf<SatelliteConfig>): void {
 	}
 	for (const [oldId, newId] of Object.entries(renamedIds)) {
 		if (enabledPlugins[newId] === undefined && enabledPlugins[oldId] !== undefined) {
-			store.set(`surfacePluginsEnabled.${newId}`, !!enabledPlugins[oldId])
+			store.set('surfacePluginsEnabled', {
+				...store.get('surfacePluginsEnabled'),
+				[newId]: !!enabledPlugins[oldId],
+			})
 		}
 	}
 
@@ -168,7 +180,7 @@ export function ensureFieldsPopulated(store: Conf<SatelliteConfig>): void {
 	store.store = store.store
 }
 
-export function openHeadlessConfig(rawConfigPath: string): Conf<SatelliteConfig> {
+export function openHeadlessConfig(rawConfigPath: string): SatelliteConfigInstance {
 	const absoluteConfigPath = path.isAbsolute(rawConfigPath) ? rawConfigPath : path.join(process.cwd(), rawConfigPath)
 
 	const appConfig = new Conf<SatelliteConfig>({

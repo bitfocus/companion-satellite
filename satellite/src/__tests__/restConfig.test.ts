@@ -9,7 +9,7 @@ import { RestServer } from '../rest.js'
 import { updateConfig } from '../apiTypes.js'
 import { satelliteConfigSchema, type SatelliteConfig } from '../config.js'
 
-describe('POST /api/config', () => {
+describe('REST config routes', () => {
 	let dir: string
 	let appConfig: Conf<SatelliteConfig>
 	let server: http.Server
@@ -62,6 +62,20 @@ describe('POST /api/config', () => {
 		expect(res.status).toBe(400)
 		expect(appConfig.get('remoteIp')).toBe('127.0.0.1')
 		expect(appConfig.get('remotePort')).toBe(16622)
+	})
+
+	it.each([
+		['json', 'application/json', JSON.stringify({ port: 12345 })],
+		['text', 'text/plain', '12345'],
+	])('saves the port posted as %s to /api/port', async (_name, contentType, body) => {
+		const res = await fetch(`${baseUrl}/api/port`, {
+			method: 'POST',
+			headers: { 'content-type': contentType },
+			body,
+		})
+
+		expect(res.status).toBe(200)
+		expect(appConfig.get('remotePort')).toBe(12345)
 	})
 
 	it('saves nothing when the config schema rejects part of an update', () => {

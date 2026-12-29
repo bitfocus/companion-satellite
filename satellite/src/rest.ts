@@ -3,10 +3,9 @@ import Router from '@koa/router'
 import { koaBody } from 'koa-body'
 import serve from 'koa-static'
 import http from 'http'
-import type Conf from 'conf'
 import type { CompanionSatelliteClient } from './client/client.js'
 import type { SurfaceManager } from './surface-manager.js'
-import type { SatelliteConfig } from './config.js'
+import type { SatelliteConfigInstance } from './config.js'
 import type { UpdateChecker } from './usage/updateChecker.js'
 import type { UsageStatistics } from './usage/usageStatistics.js'
 import {
@@ -27,7 +26,7 @@ import type { JsonValue } from 'type-fest'
 export class RestServer {
 	readonly #logger = createLogger('RestServer')
 
-	private readonly appConfig: Conf<SatelliteConfig>
+	private readonly appConfig: SatelliteConfigInstance
 	private readonly client: CompanionSatelliteClient
 	private readonly surfaceManager: SurfaceManager
 	private readonly updateChecker: UpdateChecker
@@ -38,7 +37,7 @@ export class RestServer {
 
 	constructor(
 		webRoot: string,
-		appConfig: Conf<SatelliteConfig>,
+		appConfig: SatelliteConfigInstance,
 		client: CompanionSatelliteClient,
 		surfaceManager: SurfaceManager,
 		updateChecker: UpdateChecker,
@@ -103,7 +102,7 @@ export class RestServer {
 			}
 
 			if (!isNaN(newPort) && newPort > 0 && newPort <= 65535) {
-				this.appConfig.set('remotePOrt', newPort)
+				this.appConfig.set('remotePort', newPort)
 
 				ctx.body = 'OK'
 			} else {
