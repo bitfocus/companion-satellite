@@ -17,14 +17,7 @@ const BITMAP_CACHE_SIZE_ITEMS = [
 	{ value: 'high', label: 'High' },
 ]
 
-const FIELDS = [
-	'mdnsEnabled',
-	'installationName',
-	'detailedUsageEnabled',
-	'bitmapCacheSize',
-	'httpEnabled',
-	'httpPort',
-] as const
+const FIELDS = ['mdnsEnabled', 'detailedUsageEnabled', 'bitmapCacheSize', 'httpEnabled', 'httpPort'] as const
 
 export function SettingsTab(): JSX.Element {
 	return <ConfigLoader>{(config) => <SettingsContent config={config} />}</ConfigLoader>
@@ -49,7 +42,7 @@ function SettingsContent({ config }: { config: ApiConfigData }): JSX.Element {
 						htmlFor={field.name}
 						hint={
 							<>
-								Announce this Satellite installation to the network.
+								Announce this Satellite installation to the network, by its Installation Name.
 								<br />
 								This allows for easy setup from inside Companion.
 							</>
@@ -61,25 +54,6 @@ function SettingsContent({ config }: { config: ApiConfigData }): JSX.Element {
 							checked={field.state.value}
 							onBlur={field.handleBlur}
 							onCheckedChange={(checked) => field.handleChange(checked)}
-						/>
-					</FormRow>
-				)}
-			/>
-			<form.Field
-				name="installationName"
-				children={(field) => (
-					<FormRow
-						label="Installation Name"
-						htmlFor={field.name}
-						hint="Name to use for this installation in MDNS announcements."
-					>
-						<Input
-							type="text"
-							id={field.name}
-							name={field.name}
-							value={field.state.value}
-							onBlur={field.handleBlur}
-							onChange={(e) => field.handleChange(e.target.value)}
 						/>
 					</FormRow>
 				)}

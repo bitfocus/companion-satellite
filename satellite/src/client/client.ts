@@ -28,6 +28,7 @@ import {
 	type SatelliteMessageArgs,
 } from '@companion-app/satellite-protocol/codec'
 import {
+	MAX_CLIENT_INFO_LENGTH,
 	MAX_LINE_LENGTH,
 	SATELLITE_CONTROL_EVENTS,
 	type SatelliteControlEvent,
@@ -186,6 +187,15 @@ export type SatelliteSecurityErrorCode =
 	/** Companion closed the connection straight after the handshake, which it does to a blocked client */
 	| 'rejected'
 
+/** How this client describes itself to the user in Companion, with CLIENT-INFO (API v1.18+) */
+export interface SatelliteClientInfo {
+	/** The name of this installation */
+	name: string
+	appName: string
+	/** A semver version, or `dev` when not an official build */
+	appVersion: string
+}
+
 export interface SatelliteSecurityError {
 	code: SatelliteSecurityErrorCode
 	message: string
@@ -262,6 +272,8 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 	private _approved: boolean | null = null
 	/** Why the most recent connection was refused for security reasons, cleared once a connection succeeds */
 	private _securityError: SatelliteSecurityError | null = null
+	private _clientInfo: SatelliteClientInfo | null = null
+	private _supportsClientInfo = false
 
 	private _pingInterval: NodeJS.Timeout | undefined
 	private _handshakeTimeout: NodeJS.Timeout | undefined
@@ -587,6 +599,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		this._removedDevices.clear()
 
 		this._supportsSubscriptions = false
+		this._supportsClientInfo = false
 		this._companionBitmapFormats = []
 		this.resetBitmapCache()
 		this._pendingConnected = false
@@ -999,6 +1012,9 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 				// Only replied to on error
 				if (params.ERROR) this.emit('log', `Bitmap cost failed: ${JSON.stringify(params)}`)
 				break
+			case 'CLIENT-INFO':
+				if (params.ERROR) this.emit('log', `CLIENT-INFO rejected: ${params.MESSAGE || 'Unknown Error'}`)
+				break
 			case 'SUB-STATE':
 				// Subscription state updates - not currently used
 				break
@@ -1346,6 +1362,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 	private handleCaps(params: ParsedParams): void {
 		const features = getSatelliteFeatures(this._companionApiVersion ?? '', params)
 
+		this._supportsClientInfo = features.clientInfo
 		this._supportsSubscriptions = features.subscriptions
 		if (this._supportsSubscriptions) {
 			this.emit('log', 'Companion supports button subscriptions')
@@ -1387,7 +1404,29 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		setImmediate(() => {
 			if (!this._connected || this.socket !== socket) return
 			this._handshakeComplete = true
+			this.sendClientInfo()
 			this.emit('connected')
+		})
+	}
+
+	/**
+	 * Set how this client describes itself to the user in Companion. Sent once connected, after encrypting when
+	 * encrypting, and again whenever this changes
+	 */
+	public setClientInfo(info: SatelliteClientInfo): void {
+		this._clientInfo = { ...info }
+		if (this._handshakeComplete) this.sendClientInfo()
+	}
+
+	private sendClientInfo(): void {
+		const info = this._clientInfo
+		if (!info || !this._supportsClientInfo) return
+
+		// Each CLIENT-INFO replaces the last, so all the fields are always sent
+		this.sendMessage('CLIENT-INFO', null, null, {
+			NAME: clientInfoValue(info.name),
+			APP_NAME: clientInfoValue(info.appName),
+			APP_VERSION: clientInfoValue(info.appVersion),
 		})
 	}
 
@@ -1824,4 +1863,16 @@ function calculateBitmapBytesPerFrame(manifest: SatelliteSurfaceLayout): number 
 		if (bitmap) bytes += bitmap.w * bitmap.h * 4
 	}
 	return bytes
+}
+
+/** Fit a CLIENT-INFO value to what Companion accepts: one line, trimmed, of at most MAX_CLIENT_INFO_LENGTH */
+function clientInfoValue(value: string): string {
+	let text = value.replace(/[\r\n]+/g, ' ').trim()
+	if (text.length > MAX_CLIENT_INFO_LENGTH) {
+		text = text.slice(0, MAX_CLIENT_INFO_LENGTH)
+		// Don't leave half of a character made of a surrogate pair
+		if (/[\uD800-\uDBFF]$/.test(text)) text = text.slice(0, -1)
+		text = text.trim()
+	}
+	return text
 }

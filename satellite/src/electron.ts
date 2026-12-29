@@ -14,6 +14,7 @@ import {
 	getClientKeyPair,
 	listenToConnectionConfigChanges,
 	listenToBitmapCacheConfigChanges,
+	listenToClientInfoConfigChanges,
 	listenToSecurityConfigChanges,
 	removeTrustedServer,
 } from './config.js'
@@ -85,6 +86,7 @@ const mdnsAnnouncer = new MdnsAnnouncer(appConfig, client.publicKey)
 listenToConnectionConfigChanges(appConfig, tryConnect)
 listenToSecurityConfigChanges(appConfig, client)
 listenToBitmapCacheConfigChanges(appConfig, client)
+listenToClientInfoConfigChanges(appConfig, client, appInfo)
 appConfig.onDidChange(
 	'surfacePluginsEnabled',
 	debounceFn(() => surfaceManager.updatePluginsEnabled(appConfig.get('surfacePluginsEnabled')), {

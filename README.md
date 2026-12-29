@@ -112,7 +112,9 @@ The full API is described in `openapi.yaml`.
 
 With a Companion supporting Satellite API 1.18.0 or later, the connection to Companion is encrypted whenever Companion offers it, using
 the Noise protocol. Each Satellite installation has its own key, generated on first start, which identifies it to
-Companion. Its fingerprint is shown on the Security tab of the web UI and in the startup log.
+Companion. Its fingerprint is shown on the Security tab of the web UI and in the startup log. With Satellite API 1.18.0, Satellite also tells
+Companion its Installation Name and version, so that it can be recognised when approving it. The version is `dev` when
+not an official build.
 
 - **Require Encryption** (`encryptionRequired`) refuses to connect unencrypted, so a Companion without encryption
   support can't be used.

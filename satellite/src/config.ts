@@ -1,4 +1,5 @@
 import Conf, { Schema } from 'conf'
+import type { AppInfo } from './appInfo.js'
 import path from 'path'
 import os from 'os'
 import { customAlphabet } from 'nanoid'
@@ -285,6 +286,24 @@ export function listenToBitmapCacheConfigChanges(
 		client.setBitmapCacheBitmapsPerButton(BITMAP_CACHE_BITMAPS_PER_BUTTON[config.get('bitmapCacheSize')] ?? 0)
 
 	config.onDidChange('bitmapCacheSize', update)
+	update()
+}
+
+/** Tell Companion this installation's name, and which application and version it is */
+export function listenToClientInfoConfigChanges(
+	config: SatelliteConfigInstance,
+	client: CompanionSatelliteClient,
+	appInfo: AppInfo,
+): void {
+	const update = () =>
+		client.setClientInfo({
+			name: config.get('installationName'),
+			appName: 'Companion Satellite',
+			// Only an official build is the version in its package.json, else it has been changed since
+			appVersion: appInfo.isOfficialBuild ? appInfo.build : 'dev',
+		})
+
+	config.onDidChange('installationName', update)
 	update()
 }
 

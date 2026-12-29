@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Noise from 'noise-handshake'
+import { MAX_CLIENT_INFO_LENGTH } from '@companion-app/satellite-protocol/constants'
 // eslint-disable-next-line n/no-missing-import
 import CipherState from 'noise-handshake/cipher.js'
 // eslint-disable-next-line n/no-missing-import
@@ -40,6 +41,7 @@ class FakeCompanion implements ICompanionSatelliteClient {
 	destroyed = false
 	ended = false
 
+	beginLine = BEGIN
 	capsLine = `CAPS SUBSCRIPTIONS=1 ENCRYPTION="${PROTOCOL},plaintext"`
 	approved = true
 
@@ -63,7 +65,7 @@ class FakeCompanion implements ICompanionSatelliteClient {
 	connect(sendHello = true): void {
 		this.options.onConnect()
 		if (sendHello) {
-			this.sendPlaintext(`${BEGIN}\n`)
+			this.sendPlaintext(`${this.beginLine}\n`)
 			this.sendPlaintext(`${this.capsLine}\n`)
 		}
 	}
@@ -406,6 +408,66 @@ describe('CompanionSatelliteClient encryption', () => {
 
 		vi.advanceTimersByTime(500)
 		expect(write).toHaveBeenCalledTimes(1)
+	})
+})
+
+describe('CompanionSatelliteClient CLIENT-INFO', () => {
+	const INFO = { name: 'Studio "A"', appName: 'Companion Satellite', appVersion: '1.2.3' }
+	const INFO_LINE = 'CLIENT-INFO NAME="Studio \\"A\\"" APP_NAME="Companion Satellite" APP_VERSION="1.2.3"'
+
+	it('is sent inside the encrypted session once connected', async () => {
+		const { client, sockets } = createClient()
+		client.setClientInfo(INFO)
+		await client.connect(TCP)
+		const companion = sockets[0]
+		companion.connect()
+		await flush()
+
+		expect(companion.encryptedLines).toContain(INFO_LINE)
+		expect(companion.plaintextLines.filter((l) => l.startsWith('CLIENT-INFO'))).toEqual([])
+	})
+
+	it('is sent again when it changes, with every field', async () => {
+		const { client, sockets } = createClient()
+		client.setClientInfo(INFO)
+		await client.connect(TCP)
+		const companion = sockets[0]
+		companion.connect()
+		await flush()
+
+		client.setClientInfo({ ...INFO, name: 'Stage left' })
+
+		expect(companion.encryptedLines.filter((l) => l.startsWith('CLIENT-INFO'))).toEqual([
+			INFO_LINE,
+			'CLIENT-INFO NAME="Stage left" APP_NAME="Companion Satellite" APP_VERSION="1.2.3"',
+		])
+	})
+
+	it('is not sent to a Companion older than API 1.18.0', async () => {
+		const { client, sockets } = createClient()
+		client.setClientInfo(INFO)
+		await client.connect(TCP)
+		const companion = sockets[0]
+		companion.beginLine = 'BEGIN CompanionVersion="5.2.0" ApiVersion="1.17.0"'
+		companion.capsLine = 'CAPS SUBSCRIPTIONS=1'
+		companion.connect()
+		await flush()
+		client.setClientInfo({ ...INFO, name: 'Stage left' })
+
+		expect(client.connected).toBe(true)
+		expect(companion.plaintextLines.filter((l) => l.startsWith('CLIENT-INFO'))).toEqual([])
+	})
+
+	it('fits each value on one line, within the length Companion accepts', async () => {
+		const { client, sockets } = createClient()
+		client.setClientInfo({ ...INFO, name: ` Studio\nA${'x'.repeat(200)}` })
+		await client.connect(TCP)
+		const companion = sockets[0]
+		companion.connect()
+		await flush()
+
+		const line = companion.encryptedLines.find((l) => l.startsWith('CLIENT-INFO'))
+		expect(line).toContain(`NAME="Studio A${'x'.repeat(MAX_CLIENT_INFO_LENGTH - 'Studio A'.length)}"`)
 	})
 })
 

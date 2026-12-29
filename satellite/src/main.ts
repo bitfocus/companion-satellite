@@ -11,6 +11,7 @@ import {
 	getClientKeyPair,
 	listenToConnectionConfigChanges,
 	listenToBitmapCacheConfigChanges,
+	listenToClientInfoConfigChanges,
 	listenToSecurityConfigChanges,
 	openHeadlessConfig,
 } from './config.js'
@@ -85,6 +86,7 @@ const tryConnect = () => {
 listenToConnectionConfigChanges(appConfig, tryConnect)
 listenToSecurityConfigChanges(appConfig, client)
 listenToBitmapCacheConfigChanges(appConfig, client)
+listenToClientInfoConfigChanges(appConfig, client, appInfo)
 appConfig.onDidChange(
 	'surfacePluginsEnabled',
 	debounceFn(() => surfaceManager.updatePluginsEnabled(appConfig.get('surfacePluginsEnabled')), {
