@@ -2,19 +2,19 @@
  * This is a small pre-launch step that gets run on SatellitePi.
  * It's purpose is to import user defined overrides from the 'boot' partition
  * Note: This gets run as root!
+ *
+ * Only the files in the boot partition are touched as root. The config file lives in the home directory of the
+ * satellite user, who could replace it with a link to any other file, so it is only opened after dropping to that user.
  */
 
-import { stat, readFile, copyFile, chown } from 'fs/promises'
-import { openHeadlessConfig } from './config.js'
+import { stat, readFile, copyFile, lchown } from 'fs/promises'
+import path from 'path'
+import { openHeadlessConfig, type SatelliteConfigInstance } from './config.js'
 import { fileURLToPath } from 'url'
 
-const configFilePath = process.argv[2]
-if (!configFilePath) throw new Error(`Missing config file path parameter`)
-
-const appConfig = openHeadlessConfig(configFilePath)
-
-// Ensure the satellite user owns the file. This is a bit dodgey guessing the ids like this..
-chown(appConfig.path, 1000, 1000).catch(() => null)
+const rawConfigPath = process.argv[2]
+if (!rawConfigPath) throw new Error(`Missing config file path parameter`)
+const configFilePath = path.resolve(rawConfigPath)
 
 const templatePathName = fileURLToPath(
 	new URL('/usr/local/src/companion-satellite/pi-image/satellite-config', import.meta.url),
@@ -28,79 +28,118 @@ const importFromPaths = [
 	// templatePathName, // For testing
 ]
 
-Promise.resolve()
-	.then(async () => {
-		for (const importPath of importFromPaths) {
-			try {
-				const fileStat = await stat(importPath)
-				if (!fileStat.isFile()) throw new Error('Not a file')
+/**
+ * Read the KEY=value lines of each override file, then reset the file to the template so they are only applied once
+ */
+async function readOverrides(): Promise<Array<[key: string, value: string]>> {
+	const overrides: Array<[key: string, value: string]> = []
 
-				const fileContentStr = await readFile(importPath)
-				const lines = fileContentStr.toString().split('\n')
+	for (const importPath of importFromPaths) {
+		try {
+			const fileStat = await stat(importPath)
+			if (!fileStat.isFile()) throw new Error('Not a file')
 
-				console.log(`Importing config from ${importPath}`)
+			const fileContentStr = await readFile(importPath)
+			const lines = fileContentStr.toString().split('\n')
 
-				for (let line of lines) {
-					line = line.trim()
+			console.log(`Importing config from ${importPath}`)
 
-					// Ignore any comments
-					if (line.startsWith('#')) continue
+			for (let line of lines) {
+				line = line.trim()
 
-					const splitIndex = line.indexOf('=')
-					if (splitIndex == -1) continue
+				// Ignore any comments
+				if (line.startsWith('#')) continue
 
-					const key = line.slice(0, splitIndex).trim()
-					const value = line.slice(splitIndex + 1).trim()
+				const splitIndex = line.indexOf('=')
+				if (splitIndex == -1) continue
 
-					switch (key.toUpperCase()) {
-						case 'COMPANION_IP':
-							appConfig.set('remoteIp', value)
-							break
-						case 'COMPANION_PORT': {
-							const port = Number(value)
-							if (isNaN(port)) {
-								console.log('COMPANION_PORT is not a number!')
-								break
-							}
-							appConfig.set('remotePort', port)
-							break
-						}
-						case 'REST_PORT': {
-							const port = Number(value)
-							if (isNaN(port)) {
-								console.log('REST_PORT is not a number!')
-								break
-							}
-							if (port > 0) {
-								appConfig.set('restPort', port)
-								appConfig.set('restEnabled', true)
-							} else {
-								appConfig.set('restEnabled', false)
-							}
-							break
-						}
-						case 'DETAILED_USAGE_STATISTICS':
-							appConfig.set(
-								'detailedUsageEnabled',
-								!['0', 'false', 'no', 'off'].includes(value.toLowerCase()),
-							)
-							break
-						default:
-							console.log(`Unknown value: ${key}=${value}`)
-							break
-					}
-				}
-
-				if (templatePathName !== importPath) {
-					await copyFile(templatePathName, importPath)
-				}
-			} catch (e: any) {
-				if (e.code === 'ENOENT') continue
-				// Failed, try next file
-				console.log(`Unable to import from file "${importPath}"`, e)
+				overrides.push([line.slice(0, splitIndex).trim(), line.slice(splitIndex + 1).trim()])
 			}
+
+			if (templatePathName !== importPath) {
+				await copyFile(templatePathName, importPath)
+			}
+		} catch (e: any) {
+			if (e.code === 'ENOENT') continue
+			// Failed, try next file
+			console.log(`Unable to import from file "${importPath}"`, e)
 		}
-	})
-	.catch(() => {
-		// Ignore
-	})
+	}
+
+	return overrides
+}
+
+/**
+ * Stop running as root, and become the user which owns the directory of the config file (the satellite user)
+ */
+async function dropPrivileges(): Promise<void> {
+	if (process.getuid?.() !== 0) return
+
+	const { uid, gid } = await stat(path.dirname(configFilePath))
+	if (uid === 0) throw new Error(`Refusing to edit the config as root, as its directory is owned by root`)
+
+	// Older versions created the config file as root. lchown changes a link rather than the file it points to,
+	// so this can't be used to take ownership of another file
+	await lchown(configFilePath, uid, gid).catch(() => null)
+
+	process.setgroups?.([])
+	process.setgid?.(gid)
+	process.setuid?.(uid)
+}
+
+async function run(): Promise<void> {
+	const overrides = await readOverrides()
+
+	await dropPrivileges()
+
+	const appConfig = openHeadlessConfig(configFilePath)
+
+	for (const [key, value] of overrides) {
+		try {
+			applyOverride(appConfig, key, value)
+		} catch (e) {
+			console.log(`Unable to apply ${key}=${value}`, e)
+		}
+	}
+}
+
+function applyOverride(appConfig: SatelliteConfigInstance, key: string, value: string): void {
+	switch (key.toUpperCase()) {
+		case 'COMPANION_IP':
+			appConfig.set('remoteIp', value)
+			break
+		case 'COMPANION_PORT': {
+			const port = Number(value)
+			if (isNaN(port)) {
+				console.log('COMPANION_PORT is not a number!')
+				break
+			}
+			appConfig.set('remotePort', port)
+			break
+		}
+		case 'REST_PORT': {
+			const port = Number(value)
+			if (isNaN(port)) {
+				console.log('REST_PORT is not a number!')
+				break
+			}
+			if (port > 0) {
+				appConfig.set('restPort', port)
+				appConfig.set('restEnabled', true)
+			} else {
+				appConfig.set('restEnabled', false)
+			}
+			break
+		}
+		case 'DETAILED_USAGE_STATISTICS':
+			appConfig.set('detailedUsageEnabled', !['0', 'false', 'no', 'off'].includes(value.toLowerCase()))
+			break
+		default:
+			console.log(`Unknown value: ${key}=${value}`)
+			break
+	}
+}
+
+run().catch((e) => {
+	console.log('Failed to import config overrides', e)
+})
