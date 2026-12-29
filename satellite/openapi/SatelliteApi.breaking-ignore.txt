@@ -1,0 +1,22 @@
+# Breaking changes from SatelliteApi.baseline.yaml which have been accepted, used by the api compatibility test.
+# Each line is the method and path, then the start of the message from `oasdiff breaking`
+
+# Request bodies are strict, so unknown fields are refused with a 400 rather than ignored
+POST /config narrowed 'additionalProperties' of the request body from `true` to `false`
+
+# These always needed a body, as they did nothing or refused the request without one. The spec now says so
+POST /config request body became required
+POST /host request body became required
+POST /port request body became required
+POST /surfaces/plugins/enabled request body became required
+
+# The port always had to be a whole number from 1 to 65535. The spec now says so
+POST /config the `port` request property's max was set to `65535.00`
+POST /config the `port` request property's min was set to `1.00`
+POST /config the `port` request property `type` changed from `number` to `integer`
+
+# The keys of a json object are always strings, so this constrains nothing
+POST /surfaces/plugins/enabled added 'propertyNames' constraint to the request body
+
+# The same nullable update info, written as `anyOf` with null rather than `nullable`
+GET /update-info added `subschema #1, subschema #2` to the `info` response property `anyOf` list for the response status `200`

@@ -29,6 +29,7 @@
     "dev:webui": "yarn workspace webui dev",
     "build:openapi": "openapi-ts -f ./tools/openapi-ts.config.mts",
     "openapi:update-specs": "tsx ./tools/update_openapi_specs.mts && run build:openapi",
+    "openapi:generate": "tsx ./tools/generate_openapi_spec.mts && run build:openapi",
     "build:ts": "tsc --build --force",
     "build": "run build:ts && yarn workspace webui build",
     "lint:raw": "eslint",
@@ -42,6 +43,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@hey-api/openapi-ts": "^0.99.0",
+    "@oasdiff/oasdiff": "^1.46.0",
     "@sofie-automation/eslint-plugin": "^0.2.1",
     "@tsconfig/node24": "^24.0.6",
     "@types/semver": "^7.8.0",
@@ -67,6 +69,7 @@
     "typescript-eslint": "^8.77.0",
     "udev-generator": "^1.1.0",
     "vitest": "^5.1.2",
+    "yaml": "^2.9.1",
     "zx": "^8.8.5"
   },
   "resolutions": {
