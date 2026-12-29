@@ -24,7 +24,7 @@ export function ConnectionStatus(): JSX.Element {
 				<NonIdealState
 					icon={AlertTriangle}
 					title="Error"
-					description={status.error.toString()}
+					description={status.error.message || 'Unknown error'}
 					iconClassName="h-12 w-12 text-red-500"
 					titleClassName="text-lg text-red-600 dark:text-red-400"
 				/>

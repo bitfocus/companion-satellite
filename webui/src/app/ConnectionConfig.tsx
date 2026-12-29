@@ -15,7 +15,8 @@ const PROTOCOL_ITEMS = [
 const FIELDS = ['protocol', 'host', 'port', 'wsAddress', 'encryptionRequired', 'pinnedServerFingerprint'] as const
 
 export function ConnectionConfig(): JSX.Element {
-	return <ConfigLoader>{(config) => <ConnectionConfigContent config={config} />}</ConfigLoader>
+	// The connection status above already shows when Satellite is loading or can't be reached
+	return <ConfigLoader quiet>{(config) => <ConnectionConfigContent config={config} />}</ConfigLoader>
 }
 
 function ConnectionConfigContent({ config }: { config: ApiConfigData }): JSX.Element {

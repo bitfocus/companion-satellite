@@ -7830,16 +7830,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-spinners@npm:^0.18.0":
-  version: 0.18.0
-  resolution: "react-spinners@npm:0.18.0"
-  peerDependencies:
-    react: ^16.0.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
-    react-dom: ^16.0.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
-  checksum: 10c0/8379d22f3396319e3c3f1e5d651415224dcfdd5ab8df0b39bd4e00545b1693ffff852e3802faaeb78c21f005e21174b60885f10a4a560378eb0e9eeca22a142f
-  languageName: node
-  linkType: hard
-
 "react@npm:^19.3.1":
   version: 19.3.1
   resolution: "react@npm:19.3.1"
@@ -9703,7 +9693,6 @@ __metadata:
     react: "npm:^19.3.1"
     react-dom: "npm:^19.3.1"
     react-error-boundary: "npm:^6.1.7"
-    react-spinners: "npm:^0.18.0"
     shadcn: "npm:^4.24.1"
     tailwind-merge: "npm:^3.7.3"
     tailwindcss: "npm:^4.3.5"

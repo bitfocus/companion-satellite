@@ -1,7 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSatelliteApi } from '@/Api/Context'
 import { ApiSurfacePluginInfo, ApiSurfacePluginsEnabled } from '@/Api/types'
-import { BarLoader } from 'react-spinners'
 import { useForm } from '@tanstack/react-form'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -9,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { MyErrorBoundary } from '@/Util/ErrorBoundary'
 import { SectionHeading } from '@/components/SectionHeading'
 import { CONNECTED_SURFACES_QUERY_KEY, SURFACE_PLUGINS_ENABLED_QUERY_KEY } from './constants'
+import { LoadingState, ErrorState } from '@/components/LoadState'
 import React, { JSX } from 'react'
 
 export function SurfacePluginsTab(): JSX.Element {
@@ -38,10 +38,8 @@ export function SurfacePluginsTab(): JSX.Element {
 				}
 			/>
 
-			{surfacePlugins.isLoading || surfacePluginsEnabled.isLoading ? (
-				<BarLoader color="#ffffff" className="mt-4" />
-			) : null}
-			{loadingError ? <p>Error: {loadingError.message.toString()}</p> : null}
+			{surfacePlugins.isLoading || surfacePluginsEnabled.isLoading ? <LoadingState /> : null}
+			{loadingError ? <ErrorState title="Couldn't load the surface plugins" error={loadingError} /> : null}
 			{surfacePlugins.data && surfacePluginsEnabled.data && (
 				<MyErrorBoundary>
 					<SurfacePluginsConfig plugins={surfacePlugins.data} config={surfacePluginsEnabled.data} />

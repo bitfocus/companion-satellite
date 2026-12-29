@@ -3,21 +3,30 @@ import { Button } from '@/components/ui/button.js'
 import type { ApiConfigData } from '../Api/types.js'
 import { useQuery } from '@tanstack/react-query'
 import { useSatelliteApi } from '@/Api/Context.js'
+import { LoadingState, ErrorState } from '@/components/LoadState'
 import React, { JSX } from 'react'
 import { CONNECTION_CONFIG_QUERY_KEY } from './constants.js'
-import { BarLoader } from 'react-spinners'
 import { cn } from '@/lib/utils.js'
 import { SectionHeading } from '@/components/SectionHeading'
 
-/** Load the config, and show the form for it once it has loaded */
-export function ConfigLoader({ children }: { children: (config: ApiConfigData) => JSX.Element }): JSX.Element {
+/**
+ * Load the config, and show the form for it once it has loaded
+ * @param quiet Show nothing while loading or failing, for when something else on the page already says so
+ */
+export function ConfigLoader({
+	children,
+	quiet,
+}: {
+	children: (config: ApiConfigData) => JSX.Element
+	quiet?: boolean
+}): JSX.Element {
 	const api = useSatelliteApi()
 	const config = useQuery({ queryKey: [CONNECTION_CONFIG_QUERY_KEY], queryFn: api.getConfig, refetchInterval: 5000 })
 
 	return (
 		<>
-			{config.isLoading ? <BarLoader color="#ffffff" className="mt-4" /> : null}
-			{config.error ? <p>Error: {config.error.message.toString()}</p> : null}
+			{config.isLoading && !quiet ? <LoadingState /> : null}
+			{config.error && !quiet ? <ErrorState title="Couldn't load the settings" error={config.error} /> : null}
 			{config.data ? children(config.data) : null}
 		</>
 	)

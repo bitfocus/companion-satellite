@@ -1,5 +1,6 @@
 import { useSatelliteApi } from '@/Api/Context'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { LoadingState, ErrorState } from '@/components/LoadState'
 import { JSX } from 'react'
 import { Button } from '@/components/ui/button'
 import { SectionHeading } from '@/components/SectionHeading'
@@ -37,8 +38,9 @@ export function TrustedServers(): JSX.Element {
 				description="The Companion installations whose keys are pinned. Satellite refuses to connect to one of these addresses if its key changes. Forget a Companion if it was reinstalled or its key was regenerated."
 			/>
 
-			{servers.error ? <p>Error: {servers.error.message.toString()}</p> : null}
-			{remove.error ? <p>Error: {remove.error.message.toString()}</p> : null}
+			{servers.isLoading ? <LoadingState /> : null}
+			{servers.error ? <ErrorState title="Couldn't load the trusted Companions" error={servers.error} /> : null}
+			{remove.error ? <ErrorState title="Couldn't forget the Companion" error={remove.error} /> : null}
 
 			{servers.data?.length === 0 ? (
 				<p className="text-sm text-muted-foreground">No Companion keys are pinned</p>

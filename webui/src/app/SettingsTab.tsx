@@ -3,6 +3,7 @@ import type { ApiConfigData } from '../Api/types.js'
 import { useQuery } from '@tanstack/react-query'
 import { useSatelliteApi } from '@/Api/Context.js'
 import { Switch } from '@/components/ui/switch.js'
+import { ErrorState } from '@/components/LoadState'
 import { JSX, useState } from 'react'
 import { USAGE_STATISTICS_QUERY_KEY } from './constants.js'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select.js'
@@ -222,7 +223,7 @@ function UsageStatisticsPreview(): JSX.Element {
 	return (
 		<details className="text-sm px-1" onToggle={(e) => setOpen(e.currentTarget.open)}>
 			<summary className="cursor-pointer text-gray-500">View the data being collected</summary>
-			{payload.error ? <p>Error: {payload.error.message.toString()}</p> : null}
+			{payload.error ? <ErrorState title="Couldn't load the statistics" error={payload.error} /> : null}
 			{payload.data ? (
 				<pre className="mt-2 max-h-80 overflow-auto rounded-md bg-muted p-2 text-xs">
 					{JSON.stringify(payload.data, null, 2)}
