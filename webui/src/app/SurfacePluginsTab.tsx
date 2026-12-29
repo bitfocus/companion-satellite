@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
 import { MyErrorBoundary } from '@/Util/ErrorBoundary'
+import { SectionHeading } from '@/components/SectionHeading'
 import { CONNECTED_SURFACES_QUERY_KEY, SURFACE_PLUGINS_ENABLED_QUERY_KEY } from './constants'
 import React, { JSX } from 'react'
 
@@ -26,13 +27,16 @@ export function SurfacePluginsTab(): JSX.Element {
 
 	return (
 		<div>
-			<h3 className="text-2xl font-bold dark:text-white">Surface Plugins</h3>
-
-			<p className="text-sm text-gray-500 p-1">
-				Here you can enable or disable support for the different surface types.
-				<br />
-				Unlike Companion, these plugins cannot be updated without updating Satellite.
-			</p>
+			<SectionHeading
+				title="Surface Plugins"
+				description={
+					<>
+						Here you can enable or disable support for the different surface types.
+						<br />
+						Unlike Companion, these plugins cannot be updated without updating Satellite.
+					</>
+				}
+			/>
 
 			{surfacePlugins.isLoading || surfacePluginsEnabled.isLoading ? (
 				<BarLoader color="#ffffff" className="mt-4" />

@@ -11,12 +11,10 @@ const FIELDS = ['pinServerKeyOnFirstUse'] as const
 
 export function SecurityTab(): JSX.Element {
 	return (
-		<div>
+		<div className="space-y-10">
 			<MyErrorBoundary>
 				<ConfigLoader>{(config) => <SecurityConfigContent config={config} />}</ConfigLoader>
 			</MyErrorBoundary>
-
-			<hr className="my-4" />
 
 			<MyErrorBoundary>
 				<TrustedServers />

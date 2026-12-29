@@ -5,12 +5,10 @@ import { JSX } from 'react'
 
 export function ConnectionTab(): JSX.Element {
 	return (
-		<div>
+		<div className="space-y-6">
 			<MyErrorBoundary>
 				<ConnectionStatus />
 			</MyErrorBoundary>
-
-			<hr className="my-4" />
 
 			<MyErrorBoundary>
 				<ConnectionConfig />

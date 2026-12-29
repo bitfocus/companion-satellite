@@ -7,6 +7,7 @@ import React, { JSX } from 'react'
 import { CONNECTION_CONFIG_QUERY_KEY } from './constants.js'
 import { BarLoader } from 'react-spinners'
 import { cn } from '@/lib/utils.js'
+import { SectionHeading } from '@/components/SectionHeading'
 
 /** Load the config, and show the form for it once it has loaded */
 export function ConfigLoader({ children }: { children: (config: ApiConfigData) => JSX.Element }): JSX.Element {
@@ -63,8 +64,7 @@ export function SaveRow({
 export function FormSection({ title, first }: { title: string; first?: boolean }): JSX.Element {
 	return (
 		<>
-			{first ? null : <hr className="col-span-3 col-start-2" />}
-			<legend className="col-span-3 col-start-2 px-1">{title}</legend>
+			<SectionHeading title={title} className={cn('col-span-4 mb-0', !first && 'mt-6')} />
 		</>
 	)
 }
