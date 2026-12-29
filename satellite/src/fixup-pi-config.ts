@@ -4,13 +4,20 @@
  * Note: This gets run as root!
  *
  * Only the files in the boot partition are touched as root. The config file lives in the home directory of the
- * satellite user, who could replace it with a link to any other file, so it is only opened after dropping to that user.
+ * satellite user, who could replace it with a link to any other file, so the overrides are applied by running this
+ * again as that user. The boot partition files are only reset once that has succeeded, so they can be retried.
  */
 
 import { stat, readFile, copyFile, lchown } from 'fs/promises'
+import { spawn } from 'child_process'
 import path from 'path'
 import { openHeadlessConfig, type SatelliteConfigInstance } from './config.js'
 import { fileURLToPath } from 'url'
+
+type Override = [key: string, value: string]
+
+/** Set when this is run again as the owner of the config, to apply these overrides (as json) */
+const APPLY_OVERRIDES_ENV = 'SATELLITE_APPLY_CONFIG_OVERRIDES'
 
 const rawConfigPath = process.argv[2]
 if (!rawConfigPath) throw new Error(`Missing config file path parameter`)
@@ -29,10 +36,12 @@ const importFromPaths = [
 ]
 
 /**
- * Read the KEY=value lines of each override file, then reset the file to the template so they are only applied once
+ * Read the KEY=value lines of each override file
+ * @returns The overrides, and the files they were read from
  */
-async function readOverrides(): Promise<Array<[key: string, value: string]>> {
-	const overrides: Array<[key: string, value: string]> = []
+async function readOverrides(): Promise<{ overrides: Override[]; files: string[] }> {
+	const overrides: Override[] = []
+	const files: string[] = []
 
 	for (const importPath of importFromPaths) {
 		try {
@@ -55,10 +64,7 @@ async function readOverrides(): Promise<Array<[key: string, value: string]>> {
 
 				overrides.push([line.slice(0, splitIndex).trim(), line.slice(splitIndex + 1).trim()])
 			}
-
-			if (templatePathName !== importPath) {
-				await copyFile(templatePathName, importPath)
-			}
+			files.push(importPath)
 		} catch (e: any) {
 			if (e.code === 'ENOENT') continue
 			// Failed, try next file
@@ -66,14 +72,47 @@ async function readOverrides(): Promise<Array<[key: string, value: string]>> {
 		}
 	}
 
-	return overrides
+	return { overrides, files }
 }
 
 /**
- * Stop running as root, and become the user which owns the directory of the config file (the satellite user)
+ * Reset the override files to the template, so that they are only applied once
  */
-async function dropPrivileges(): Promise<void> {
-	if (process.getuid?.() !== 0) return
+async function resetOverrideFiles(files: string[]): Promise<void> {
+	for (const importPath of files) {
+		if (templatePathName === importPath) continue
+		try {
+			await copyFile(templatePathName, importPath)
+		} catch (e) {
+			console.log(`Unable to reset "${importPath}"`, e)
+		}
+	}
+}
+
+/**
+ * Apply the overrides to the config. This throws if the config can't be opened
+ */
+function applyOverrides(overrides: Override[]): void {
+	const appConfig = openHeadlessConfig(configFilePath)
+
+	for (const [key, value] of overrides) {
+		try {
+			applyOverride(appConfig, key, value)
+		} catch (e) {
+			// Retrying won't fix an invalid value, so this doesn't stop the file being reset
+			console.log(`Unable to apply ${key}=${value}`, e)
+		}
+	}
+}
+
+/**
+ * Apply the overrides as the user which owns the directory of the config file (the satellite user), never as root
+ */
+async function applyOverridesAsConfigOwner(overrides: Override[]): Promise<void> {
+	if (process.getuid?.() !== 0) {
+		applyOverrides(overrides)
+		return
+	}
 
 	const { uid, gid } = await stat(path.dirname(configFilePath))
 	if (uid === 0) throw new Error(`Refusing to edit the config as root, as its directory is owned by root`)
@@ -82,25 +121,33 @@ async function dropPrivileges(): Promise<void> {
 	// so this can't be used to take ownership of another file
 	await lchown(configFilePath, uid, gid).catch(() => null)
 
-	process.setgroups?.([])
-	process.setgid?.(gid)
-	process.setuid?.(uid)
+	// Node drops the supplementary groups of root when given a uid
+	const child = spawn(process.execPath, [fileURLToPath(import.meta.url), configFilePath], {
+		uid,
+		gid,
+		env: { ...process.env, [APPLY_OVERRIDES_ENV]: JSON.stringify(overrides) },
+		stdio: 'inherit',
+	})
+	const exitCode = await new Promise<number | null>((resolve, reject) => {
+		child.on('error', reject)
+		child.on('exit', resolve)
+	})
+	if (exitCode !== 0) throw new Error(`Applying the overrides failed, with exit code ${exitCode}`)
 }
 
 async function run(): Promise<void> {
-	const overrides = await readOverrides()
-
-	await dropPrivileges()
-
-	const appConfig = openHeadlessConfig(configFilePath)
-
-	for (const [key, value] of overrides) {
-		try {
-			applyOverride(appConfig, key, value)
-		} catch (e) {
-			console.log(`Unable to apply ${key}=${value}`, e)
-		}
+	const overridesToApply = process.env[APPLY_OVERRIDES_ENV]
+	if (overridesToApply !== undefined) {
+		// This is the run as the owner of the config
+		applyOverrides(JSON.parse(overridesToApply) as Override[])
+		return
 	}
+
+	const { overrides, files } = await readOverrides()
+
+	await applyOverridesAsConfigOwner(overrides)
+
+	await resetOverrideFiles(files)
 }
 
 function applyOverride(appConfig: SatelliteConfigInstance, key: string, value: string): void {
@@ -142,4 +189,6 @@ function applyOverride(appConfig: SatelliteConfigInstance, key: string, value: s
 
 run().catch((e) => {
 	console.log('Failed to import config overrides', e)
+	// Only report the failure to the run as root, which must not stop satellite from starting
+	if (process.env[APPLY_OVERRIDES_ENV] !== undefined) process.exitCode = 1
 })
