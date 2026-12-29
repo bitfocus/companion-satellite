@@ -104,7 +104,7 @@ export class RestServer {
 				newPort = Number(ctx.request.body)
 			}
 
-			if (!isNaN(newPort) && newPort > 0 && newPort <= 65535) {
+			if (Number.isInteger(newPort) && newPort > 0 && newPort <= 65535) {
 				this.appConfig.set('remotePort', newPort)
 
 				ctx.body = 'OK'

@@ -78,6 +78,20 @@ describe('REST config routes', () => {
 		expect(appConfig.get('remotePort')).toBe(12345)
 	})
 
+	it.each([
+		['json', 'application/json', JSON.stringify({ port: 12345.5 })],
+		['text', 'text/plain', '12345.5'],
+	])('refuses a fractional port posted as %s to /api/port', async (_name, contentType, body) => {
+		const res = await fetch(`${baseUrl}/api/port`, {
+			method: 'POST',
+			headers: { 'content-type': contentType },
+			body,
+		})
+
+		expect(res.status).toBe(400)
+		expect(appConfig.get('remotePort')).toBe(16622)
+	})
+
 	it('saves nothing when the config schema rejects part of an update', () => {
 		expect(() => updateConfig(appConfig, { host: 'other-host', port: 16622.5 })).toThrow()
 
