@@ -251,14 +251,14 @@ export class RestServer {
 				return
 			}
 
-			if (typeof ctx.request.body !== 'object') {
+			const body = ctx.request.body
+			if (!bodyIsObject(body) || !Object.values(body).every((enabled) => typeof enabled === 'boolean')) {
 				ctx.status = 400
 				ctx.body = 'Invalid request'
 				return
 			}
 
-			const newConfig = ctx.request.body as ApiSurfacePluginsEnabled
-			updateSurfacePluginsEnabledConfig(this.appConfig, newConfig)
+			updateSurfacePluginsEnabledConfig(this.appConfig, body as ApiSurfacePluginsEnabled)
 
 			ctx.body = this.appConfig.get('surfacePluginsEnabled')
 		})

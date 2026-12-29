@@ -84,4 +84,35 @@ describe('REST config routes', () => {
 		expect(appConfig.get('remoteIp')).toBe('127.0.0.1')
 		expect(appConfig.get('remotePort')).toBe(16622)
 	})
+
+	describe('POST /api/surfaces/plugins/enabled', () => {
+		async function postPlugins(body: string): Promise<number> {
+			const res = await fetch(`${baseUrl}/api/surfaces/plugins/enabled`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body,
+			})
+			return res.status
+		}
+
+		it('saves the enabled state of plugins', async () => {
+			expect(await postPlugins(JSON.stringify({ loupedeck: false }))).toBe(200)
+
+			expect(appConfig.get('surfacePluginsEnabled')).toMatchObject({
+				loupedeck: false,
+				'elgato-stream-deck': true,
+			})
+		})
+
+		it.each([
+			['null', 'null'],
+			['an array', '[true]'],
+			['a non-boolean value', JSON.stringify({ loupedeck: 'no' })],
+		])('rejects %s', async (_name, body) => {
+			const before = appConfig.get('surfacePluginsEnabled')
+
+			expect(await postPlugins(body)).toBe(400)
+			expect(appConfig.get('surfacePluginsEnabled')).toEqual(before)
+		})
+	})
 })
