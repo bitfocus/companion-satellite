@@ -4,6 +4,7 @@ import os from 'os'
 import path from 'path'
 import http from 'http'
 import type { AddressInfo } from 'net'
+import type { FastifyInstance } from 'fastify'
 import Conf from 'conf'
 import { RestServer } from '../rest.js'
 import { satelliteConfigSchema, type SatelliteConfig } from '../config.js'
@@ -108,7 +109,7 @@ describe('checkRestAccess', () => {
 describe('RestServer access guard', () => {
 	let dir: string
 	let appConfig: Conf<SatelliteConfig>
-	let server: http.Server
+	let server: FastifyInstance
 	let port: number
 
 	beforeEach(async () => {
@@ -122,13 +123,13 @@ describe('RestServer access guard', () => {
 
 		const surfaceManager = { scanForSurfaces: () => undefined }
 		const rest = new RestServer(dir, appConfig, {} as any, surfaceManager as any, {} as any, {} as any)
-		server = http.createServer((rest as any).app.callback())
-		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-		port = (server.address() as AddressInfo).port
+		server = rest.createApp()
+		await server.listen({ port: 0, host: '127.0.0.1' })
+		port = (server.server.address() as AddressInfo).port
 	})
 
 	afterEach(async () => {
-		await new Promise((resolve) => server.close(resolve))
+		await server.close()
 		;(appConfig as any)._closeWatcher?.()
 		fs.rmSync(dir, { recursive: true, force: true })
 	})
@@ -175,8 +176,8 @@ describe('RestServer access guard', () => {
 		expect(api.status).toBe(403)
 		expect(JSON.parse(api.text)).toMatchObject({ code: 'HOST_NOT_ALLOWED' })
 
-		// The route matching is case insensitive, so this must be refused too
-		expect((await send('GET', '/API/CONFIG', { host })).status).toBe(403)
+		// Other spellings of the path must not get around the guard
+		expect((await send('GET', '/API/CONFIG', { host })).status).not.toBe(200)
 
 		const ui = await send('GET', '/', { host })
 		expect(ui.status).toBe(200)

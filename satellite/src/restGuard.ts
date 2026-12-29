@@ -1,6 +1,6 @@
 import net from 'net'
 import os from 'os'
-import type Koa from 'koa'
+import type { onRequestAsyncHookHandler } from 'fastify'
 
 /**
  * The http api has no authentication, so it relies on browsers keeping other websites away from it. Two checks are
@@ -18,7 +18,7 @@ export type RestAccessDeniedCode = 'HOST_NOT_ALLOWED' | 'CROSS_ORIGIN'
 
 export interface RestAccessDenied {
 	code: RestAccessDeniedCode
-	error: string
+	message: string
 }
 
 export interface RestAccessRequest {
@@ -89,7 +89,7 @@ export function checkRestAccess(request: RestAccessRequest, options: RestAccessO
 			const shortName = options.machineHostname.split('.')[0]
 			return {
 				code: 'HOST_NOT_ALLOWED',
-				error:
+				message:
 					`Satellite was opened as "${hostname ?? request.host}", which is not allowed as it could be a malicious website. ` +
 					`Open it using its IP address or "${shortName}.local" instead, or turn on "Allow Any Hostname" in the settings.`,
 			}
@@ -104,34 +104,37 @@ export function checkRestAccess(request: RestAccessRequest, options: RestAccessO
 				request.secFetchSite !== 'same-origin' &&
 				request.secFetchSite !== 'none')
 		if (fromOtherSite) {
-			return { code: 'CROSS_ORIGIN', error: 'Requests from other websites are not allowed' }
+			return { code: 'CROSS_ORIGIN', message: 'Requests from other websites are not allowed' }
 		}
 	}
 
 	return null
 }
 
+function firstHeader(value: string | string[] | undefined): string | undefined {
+	return (Array.isArray(value) ? value[0] : value) || undefined
+}
+
 /**
- * Koa middleware which refuses any request that fails `checkRestAccess`
+ * Fastify onRequest hook which refuses any request to the api that fails `checkRestAccess`.
+ * Other routes (eg the web ui) are left alone, so that the ui can load and explain why the api is refused
  * @param allowAnyHost Whether any name is accepted in the `Host` header, checked for each request
  */
-export function restAccessGuard(allowAnyHost: () => boolean): Koa.Middleware {
-	return async (ctx, next) => {
+export function restAccessGuard(allowAnyHost: () => boolean): onRequestAsyncHookHandler {
+	return async (request, reply) => {
+		if (!request.routeOptions.url?.startsWith('/api/')) return
+
 		const denied = checkRestAccess(
 			{
-				method: ctx.method,
-				host: ctx.get('host') || undefined,
-				origin: ctx.get('origin') || undefined,
-				secFetchSite: ctx.get('sec-fetch-site') || undefined,
+				method: request.method,
+				host: firstHeader(request.headers.host),
+				origin: firstHeader(request.headers.origin),
+				secFetchSite: firstHeader(request.headers['sec-fetch-site']),
 			},
 			{ allowAnyHost: allowAnyHost(), machineHostname: os.hostname() },
 		)
 		if (denied) {
-			ctx.status = 403
-			ctx.body = denied
-			return
+			return reply.code(403).send({ statusCode: 403, error: 'Forbidden', ...denied })
 		}
-
-		await next()
 	}
 }

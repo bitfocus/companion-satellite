@@ -1,42 +1,357 @@
-import Koa from 'koa'
-import Router from '@koa/router'
-import { koaBody } from 'koa-body'
-import serve from 'koa-static'
-import http from 'http'
+import Fastify, { type FastifyInstance } from 'fastify'
+import fastifyStatic from '@fastify/static'
+import { APIServer, ErrorResponseSchema, ValidationError, z } from '@bitfocusas/api'
 import type { CompanionSatelliteClient } from './client/client.js'
 import type { SurfaceManager } from './surface-manager.js'
 import { removeTrustedServer, type SatelliteConfigInstance } from './config.js'
 import type { UpdateChecker } from './usage/updateChecker.js'
 import type { UsageStatistics } from './usage/usageStatistics.js'
 import {
-	ApiConfigData,
-	ApiConfigDataUpdate,
-	ApiConfigDataUpdateElectron,
-	ApiSurfaceInfo,
-	ApiSurfacePluginInfo,
-	ApiSurfacePluginsEnabled,
 	compileConfig,
 	compileStatus,
 	compileTrustedServers,
 	updateConfig,
 	updateSurfacePluginsEnabledConfig,
 } from './apiTypes.js'
+import {
+	ConfigDataSchema,
+	ConfigDataUpdateSchema,
+	StatusResponseSchema,
+	SurfaceInfoSchema,
+	SurfacePluginInfoSchema,
+	SurfacePluginsEnabledSchema,
+	TrustedServerSchema,
+	UpdateInfoResponseSchema,
+	UsageStatisticsSchema,
+} from './apiSchemas.js'
 import { createLogger } from './logging.js'
 import { restAccessGuard } from './restGuard.js'
-import type { JsonValue } from 'type-fest'
-import { normaliseSatelliteKeyFingerprint } from '@companion-app/satellite-protocol/encryption'
+
+/** The api is served below this path, which the openapi spec gives as its server url */
+export const API_PATH_PREFIX = '/api'
+
+export const API_INFO = {
+	title: 'Bitfocus Companion Satellite Configuration API',
+	description:
+		'This is the public API for the Companion Satellite client.\n\n' +
+		'Requests made by a browser are refused with a 403 status when they come from another website (code CROSS_ORIGIN), ' +
+		'or when Satellite was opened through a hostname which is not one of its own (code HOST_NOT_ALLOWED, see httpAllowAnyHost).',
+	version: '0.2.0',
+} as const
+
+export interface RestServerDeps {
+	appConfig: SatelliteConfigInstance
+	client: CompanionSatelliteClient
+	surfaceManager: SurfaceManager
+	updateChecker: UpdateChecker
+	usageStatistics: UsageStatistics
+}
+
+const logger = createLogger('RestServer')
+
+/**
+ * Create the http server, without starting it
+ * @param webRoot Directory of the web ui to serve, or null to only serve the api
+ */
+export function createRestApp(deps: RestServerDeps, webRoot: string | null): FastifyInstance {
+	const { appConfig, client, surfaceManager, updateChecker, usageStatistics } = deps
+
+	const app = Fastify({ logger: false, forceCloseConnections: true })
+
+	// This is added before anything else, so that refused requests go no further
+	app.addHook(
+		'onRequest',
+		restAccessGuard(() => appConfig.get('restAllowAnyHost')),
+	)
+
+	app.addHook('onError', async (request, _reply, error) => {
+		if (!error.statusCode || error.statusCode >= 500) {
+			logger.error(`${request.method} ${request.url} failed: ${error.message}`)
+		}
+	})
+
+	const api = new APIServer({
+		fastify: app,
+		env: 'production',
+		// The api relies on browsers keeping other websites away from it, which CORS headers would undo
+		corsOrigin: false,
+		metricsEnabled: false,
+		// The web ui polls a few endpoints every few seconds, so this only stops something runaway
+		rateLimitMax: 1000,
+		rateLimitWindow: '1 minute',
+		apiTitle: API_INFO.title,
+		apiDescription: API_INFO.description,
+		apiVersion: API_INFO.version,
+	})
+
+	api.createEndpoint({
+		method: 'GET',
+		url: '/api/status',
+		response: StatusResponseSchema,
+		config: { summary: 'Get Connection status to Companion', operationId: 'getConnectionStatus' },
+		handler: async () => compileStatus(client),
+	})
+
+	api.createEndpoint({
+		method: 'GET',
+		url: '/api/surfaces',
+		response: z.array(SurfaceInfoSchema),
+		config: { summary: 'Get Connected surfaces', operationId: 'getConnectedSurfaces' },
+		handler: async () => surfaceManager.getOpenSurfacesInfo(),
+	})
+	api.createEndpoint({
+		method: 'POST',
+		url: '/api/surfaces/rescan',
+		response: z.void(),
+		// The typo is kept, as this is the name of the method in generated clients
+		config: { summary: 'Rescan for connected surfaces', operationId: 'postSurfaceesScan' },
+		handler: async () => {
+			surfaceManager.scanForSurfaces()
+		},
+	})
+
+	api.createEndpoint({
+		method: 'GET',
+		url: '/api/surfaces/plugins/installed',
+		response: z.array(SurfacePluginInfoSchema),
+		config: { summary: 'Get installed surface plugins', operationId: 'getSurfacePluginsInstalled' },
+		handler: async () => surfaceManager.getAvailablePluginsInfo(),
+	})
+	api.createEndpoint({
+		method: 'GET',
+		url: '/api/surfaces/plugins/enabled',
+		response: SurfacePluginsEnabledSchema,
+		config: { summary: 'Get enabled status of surface plugins', operationId: 'getSurfacePluginsEnabled' },
+		handler: async () => appConfig.get('surfacePluginsEnabled'),
+	})
+	api.createEndpoint({
+		method: 'POST',
+		url: '/api/surfaces/plugins/enabled',
+		body: SurfacePluginsEnabledSchema,
+		response: SurfacePluginsEnabledSchema,
+		config: { summary: 'Update enabled status of surface plugins', operationId: 'updateSurfacePluginsEnabled' },
+		handler: async (request) => {
+			updateSurfacePluginsEnabledConfig(appConfig, request.body)
+			return appConfig.get('surfacePluginsEnabled')
+		},
+	})
+
+	api.createEndpoint({
+		method: 'GET',
+		url: '/api/config',
+		response: ConfigDataSchema,
+		config: { summary: 'Get current configuration', operationId: 'getConfig' },
+		handler: async () => compileConfig(appConfig),
+	})
+	api.createEndpoint({
+		method: 'POST',
+		url: '/api/config',
+		body: ConfigDataUpdateSchema,
+		response: ConfigDataSchema,
+		config: {
+			summary: 'Update current configuration',
+			description: 'Only the fields given are changed. If any of them is invalid, none of them are saved',
+			operationId: 'updateConfig',
+		},
+		handler: async (request) => {
+			const update = { ...request.body }
+			if (update.host !== undefined) update.host = sanitizeHost(update.host)
+
+			try {
+				updateConfig(appConfig, update)
+			} catch (e) {
+				// The config schema caught something the request schema did not. Nothing has been saved
+				throw new ValidationError([{ field: 'body', message: e instanceof Error ? e.message : String(e) }])
+			}
+			return compileConfig(appConfig)
+		},
+	})
+
+	api.createEndpoint({
+		method: 'GET',
+		url: '/api/trusted-servers',
+		response: z.array(TrustedServerSchema),
+		config: {
+			summary: 'Get the Companions whose keys are pinned',
+			description: 'Most recently used first',
+			operationId: 'getTrustedServers',
+		},
+		handler: async () => compileTrustedServers(appConfig),
+	})
+
+	api.createEndpoint({
+		method: 'GET',
+		url: '/api/update-info',
+		response: UpdateInfoResponseSchema,
+		config: { summary: 'Get the latest update message', operationId: 'getUpdateInfo' },
+		handler: async () => ({ info: updateChecker.getInfo() }),
+	})
+	api.createEndpoint({
+		method: 'POST',
+		url: '/api/update-info/dismiss',
+		response: z.void(),
+		config: { summary: 'Dismiss the notice for the available update version', operationId: 'dismissUpdateInfo' },
+		handler: async () => {
+			updateChecker.dismiss()
+		},
+	})
+
+	api.createEndpoint({
+		method: 'GET',
+		url: '/api/usage-statistics',
+		response: UsageStatisticsSchema,
+		config: {
+			summary: 'Get the detailed usage statistics that are reported when enabled',
+			operationId: 'getUsageStatistics',
+		},
+		handler: async () => ({ ...usageStatistics.buildPayload() }),
+	})
+
+	// Routes must be added once the plugins have loaded, for the openapi spec to include them
+	app.after(() => {
+		addLegacyRoutes(app, appConfig)
+
+		// This is added directly, as createEndpoint can't document the 404 response
+		app.route({
+			method: 'DELETE',
+			url: '/api/trusted-servers',
+			schema: {
+				summary: 'Forget the pinned key of a Companion',
+				operationId: 'removeTrustedServer',
+				querystring: z.object({
+					address: z.string().min(1).describe('The address of the trusted server, as listed'),
+				}),
+				response: { 200: z.void(), 400: ErrorResponseSchema, 404: ErrorResponseSchema },
+			},
+			handler: async (request, reply) => {
+				const { address } = request.query as { address: string }
+				if (!removeTrustedServer(appConfig, address)) {
+					return reply
+						.code(404)
+						.send({ statusCode: 404, error: 'Not Found', message: 'No trusted server has this address' })
+				}
+				return reply.send()
+			},
+		})
+	})
+
+	if (webRoot) {
+		app.register(fastifyStatic, { root: webRoot })
+	}
+
+	return app
+}
+
+/**
+ * The original api for setting the Companion address, which takes and returns plain text.
+ * These are documented in the readme, so are kept working as they were
+ */
+function addLegacyRoutes(app: FastifyInstance, appConfig: SatelliteConfigInstance): void {
+	const legacy = {
+		tags: ['Legacy'],
+		description: 'Kept for compatibility. Use /config instead, which can change all of the config at once',
+		produces: ['text/plain'],
+	}
+	const okResponse = { 200: z.literal('OK'), 400: ErrorResponseSchema }
+	const badRequest = (message: string) => ({ statusCode: 400, error: 'Bad Request', message })
+
+	app.route({
+		method: 'GET',
+		url: '/api/host',
+		schema: {
+			...legacy,
+			summary: 'Get the address of the Companion server to connect to',
+			operationId: 'getHost',
+			response: { 200: z.string() },
+		},
+		handler: async (_request, reply) => reply.type('text/plain').send(appConfig.get('remoteIp')),
+	})
+	app.route({
+		method: 'POST',
+		url: '/api/host',
+		schema: {
+			...legacy,
+			summary: 'Set the address of the Companion server to connect to',
+			operationId: 'setHost',
+			consumes: ['application/json', 'text/plain'],
+			body: z.union([z.string(), z.object({ host: z.string() })]),
+			response: okResponse,
+		},
+		handler: async (request, reply) => {
+			const body = request.body as string | { host: string }
+			const host = typeof body === 'string' ? body : body.host
+			if (!host) return reply.code(400).send(badRequest('Invalid host'))
+
+			appConfig.set('remoteIp', sanitizeHost(host))
+			return reply.type('text/plain').send('OK')
+		},
+	})
+
+	app.route({
+		method: 'GET',
+		url: '/api/port',
+		schema: {
+			...legacy,
+			summary: 'Get the port number of the Companion server to connect to',
+			operationId: 'getPort',
+			response: { 200: z.string() },
+		},
+		handler: async (_request, reply) => reply.type('text/plain').send(String(appConfig.get('remotePort'))),
+	})
+	app.route({
+		method: 'POST',
+		url: '/api/port',
+		schema: {
+			...legacy,
+			summary: 'Set the port number of the Companion server to connect to',
+			operationId: 'setPort',
+			consumes: ['application/json', 'text/plain'],
+			body: z.union([z.string(), z.object({ port: z.union([z.number(), z.string()]) })]),
+			response: okResponse,
+		},
+		handler: async (request, reply) => {
+			const body = request.body as string | { port: number | string }
+			const port = Number(typeof body === 'string' ? body : body.port)
+			if (!Number.isInteger(port) || port <= 0 || port > 65535)
+				return reply.code(400).send(badRequest('Invalid port'))
+
+			appConfig.set('remotePort', port)
+			return reply.type('text/plain').send('OK')
+		},
+	})
+}
+
+/**
+ * Listen on all interfaces, falling back to only IPv4 on machines without IPv6
+ * @returns The started server. A new one is created for the fallback, as one which has failed to listen can't be reused
+ */
+async function listenOnAllInterfaces(createApp: () => FastifyInstance, port: number): Promise<FastifyInstance> {
+	const app = createApp()
+	try {
+		await app.listen({ port, host: '::' })
+		return app
+	} catch (e: any) {
+		await app.close()
+		if (e?.code !== 'EAFNOSUPPORT' && e?.code !== 'EADDRNOTAVAIL') throw e
+	}
+
+	const ipv4App = createApp()
+	try {
+		await ipv4App.listen({ port, host: '0.0.0.0' })
+		return ipv4App
+	} catch (e) {
+		await ipv4App.close()
+		throw e
+	}
+}
 
 export class RestServer {
-	readonly #logger = createLogger('RestServer')
+	readonly #deps: RestServerDeps
+	readonly #webRoot: string
 
-	private readonly appConfig: SatelliteConfigInstance
-	private readonly client: CompanionSatelliteClient
-	private readonly surfaceManager: SurfaceManager
-	private readonly updateChecker: UpdateChecker
-	private readonly usageStatistics: UsageStatistics
-	private readonly app: Koa
-	private readonly router: Router
-	private server: http.Server | undefined
+	#server: FastifyInstance | undefined
+	/** Starting and stopping are async, so they are queued to stop them overlapping */
+	#queue: Promise<void> = Promise.resolve()
 
 	constructor(
 		webRoot: string,
@@ -46,313 +361,63 @@ export class RestServer {
 		updateChecker: UpdateChecker,
 		usageStatistics: UsageStatistics,
 	) {
-		this.appConfig = appConfig
-		this.client = client
-		this.surfaceManager = surfaceManager
-		this.updateChecker = updateChecker
-		this.usageStatistics = usageStatistics
+		this.#webRoot = webRoot
+		this.#deps = { appConfig, client, surfaceManager, updateChecker, usageStatistics }
 
 		// Monitor for config changes
-		this.appConfig.onDidChange('restEnabled', this.open.bind(this))
-		this.appConfig.onDidChange('restPort', this.open.bind(this))
-
-		this.app = new Koa()
-		this.app.use(serve(webRoot))
-
-		this.router = new Router()
-		// This must come before the routes, so that it runs before them
-		this.router.use(restAccessGuard(() => this.appConfig.get('restAllowAnyHost')))
-
-		//GET
-		this.router.get('/api/host', async (ctx) => {
-			ctx.body = this.appConfig.get('remoteIp')
-		})
-		this.router.get('/api/port', (ctx) => {
-			ctx.body = this.appConfig.get('remotePort')
-		})
-		this.router.get('/api/connected', (ctx) => {
-			ctx.body = this.client.connected
-		})
-		this.router.get('/api/config', (ctx) => {
-			ctx.body = compileConfig(this.appConfig)
-		})
-		this.router.get('/api/status', (ctx) => {
-			ctx.body = compileStatus(this.client)
-		})
-
-		//POST
-		this.router.post('/api/host', koaBody(), async (ctx) => {
-			let host: JsonValue | undefined
-			if (ctx.request.type == 'application/json' && bodyIsObject(ctx.request.body)) {
-				host = ctx.request.body?.['host']
-			} else if (ctx.request.type == 'text/plain') {
-				host = ctx.request.body
-			}
-
-			if (host && typeof host === 'string') {
-				this.appConfig.set('remoteIp', sanitizeHost(host))
-
-				ctx.body = 'OK'
-			} else {
-				ctx.status = 400
-				ctx.body = 'Invalid host'
-			}
-		})
-		this.router.post('/api/port', koaBody(), async (ctx) => {
-			let newPort = NaN
-			if (ctx.request.type == 'application/json' && bodyIsObject(ctx.request.body)) {
-				newPort = Number(ctx.request.body['port'])
-			} else if (ctx.request.type == 'text/plain') {
-				newPort = Number(ctx.request.body)
-			}
-
-			if (Number.isInteger(newPort) && newPort > 0 && newPort <= 65535) {
-				this.appConfig.set('remotePort', newPort)
-
-				ctx.body = 'OK'
-			} else {
-				ctx.status = 400
-				ctx.body = 'Invalid port'
-			}
-		})
-		this.router.post('/api/config', koaBody(), async (ctx) => {
-			if (ctx.request.type == 'application/json') {
-				const body = ctx.request.body as Partial<ApiConfigData>
-
-				const partialConfig: ApiConfigDataUpdate = {}
-
-				// Reject the whole request if any field is invalid, rather than saving the rest of it
-				const reject = (message: string) => {
-					ctx.status = 400
-					ctx.body = message
-				}
-
-				const protocol = body.protocol
-				if (protocol !== undefined) {
-					if (protocol === 'tcp' || protocol === 'ws') {
-						partialConfig.protocol = protocol
-					} else {
-						return reject('Invalid protocol')
-					}
-				}
-
-				const host = body.host
-				if (host !== undefined) {
-					if (typeof host === 'string') {
-						partialConfig.host = sanitizeHost(host)
-					} else {
-						return reject('Invalid host')
-					}
-				}
-
-				if (body.port !== undefined) {
-					const port = Number(body.port)
-					if (!Number.isInteger(port) || port <= 0 || port > 65535) {
-						return reject('Invalid port')
-					} else {
-						partialConfig.port = port
-					}
-				}
-
-				const wsAddress = body.wsAddress
-				if (wsAddress !== undefined) {
-					if (typeof wsAddress === 'string') {
-						partialConfig.wsAddress = wsAddress
-					} else {
-						return reject('Invalid wsAddress')
-					}
-				}
-
-				const installationName = body.installationName
-				if (installationName !== undefined) {
-					if (typeof installationName === 'string') {
-						partialConfig.installationName = installationName
-					} else {
-						return reject('Invalid installationName')
-					}
-				}
-
-				const mdnsEnabled = body.mdnsEnabled
-				if (mdnsEnabled !== undefined) {
-					if (typeof mdnsEnabled === 'boolean') {
-						partialConfig.mdnsEnabled = mdnsEnabled
-					} else {
-						return reject('Invalid mdnsEnabled')
-					}
-				}
-
-				const detailedUsageEnabled = body.detailedUsageEnabled
-				if (detailedUsageEnabled !== undefined) {
-					if (typeof detailedUsageEnabled === 'boolean') {
-						partialConfig.detailedUsageEnabled = detailedUsageEnabled
-					} else {
-						return reject('Invalid detailedUsageEnabled')
-					}
-				}
-
-				const httpAllowAnyHost = body.httpAllowAnyHost
-				if (httpAllowAnyHost !== undefined) {
-					if (typeof httpAllowAnyHost === 'boolean') {
-						partialConfig.httpAllowAnyHost = httpAllowAnyHost
-					} else {
-						return reject('Invalid httpAllowAnyHost')
-					}
-				}
-
-				const bitmapCacheSize = body.bitmapCacheSize
-				if (bitmapCacheSize !== undefined) {
-					if (
-						bitmapCacheSize === 'off' ||
-						bitmapCacheSize === 'low' ||
-						bitmapCacheSize === 'medium' ||
-						bitmapCacheSize === 'high'
-					) {
-						partialConfig.bitmapCacheSize = bitmapCacheSize
-					} else {
-						return reject('Invalid bitmapCacheSize')
-					}
-				}
-
-				for (const key of ['encryptionRequired', 'pinServerKeyOnFirstUse'] as const) {
-					const value = body[key]
-					if (value !== undefined) {
-						if (typeof value === 'boolean') {
-							partialConfig[key] = value
-						} else {
-							return reject(`Invalid ${key}`)
-						}
-					}
-				}
-
-				const pinnedServerFingerprint = body.pinnedServerFingerprint
-				if (pinnedServerFingerprint !== undefined) {
-					if (pinnedServerFingerprint === null || pinnedServerFingerprint === '') {
-						partialConfig.pinnedServerFingerprint = null
-					} else {
-						const normalised =
-							typeof pinnedServerFingerprint === 'string'
-								? normaliseSatelliteKeyFingerprint(pinnedServerFingerprint)
-								: null
-						if (!normalised) return reject('Invalid pinnedServerFingerprint')
-						partialConfig.pinnedServerFingerprint = normalised
-					}
-				}
-
-				// Ensure some fields cannot be changed
-				const tmpPartialConfig: ApiConfigDataUpdateElectron = partialConfig
-				delete tmpPartialConfig.httpEnabled
-				delete tmpPartialConfig.httpPort
-
-				try {
-					updateConfig(this.appConfig, partialConfig)
-				} catch (e) {
-					// The config schema caught something the checks above did not. Nothing has been saved
-					return reject(`Invalid config: ${e instanceof Error ? e.message : String(e)}`)
-				}
-				ctx.body = compileConfig(this.appConfig)
-			}
-		})
-
-		this.router.get('/api/trusted-servers', async (ctx) => {
-			ctx.body = compileTrustedServers(this.appConfig)
-		})
-		this.router.delete('/api/trusted-servers', async (ctx) => {
-			const address = ctx.query.address
-			if (typeof address !== 'string' || !address) {
-				ctx.status = 400
-				ctx.body = 'Missing address'
-				return
-			}
-			if (!removeTrustedServer(this.appConfig, address)) {
-				ctx.status = 404
-				ctx.body = 'Unknown address'
-				return
-			}
-			ctx.body = 'OK'
-		})
-
-		this.router.get('/api/update-info', async (ctx) => {
-			ctx.body = { info: this.updateChecker.getInfo() }
-		})
-		this.router.post('/api/update-info/dismiss', async (ctx) => {
-			this.updateChecker.dismiss()
-
-			ctx.body = 'OK'
-		})
-
-		this.router.get('/api/usage-statistics', async (ctx) => {
-			ctx.body = this.usageStatistics.buildPayload()
-		})
-
-		this.router.post('/api/surfaces/rescan', async (ctx) => {
-			this.surfaceManager.scanForSurfaces()
-
-			ctx.body = 'OK'
-		})
-
-		this.router.get('/api/surfaces', async (ctx) => {
-			ctx.body = this.surfaceManager.getOpenSurfacesInfo() satisfies ApiSurfaceInfo[]
-		})
-
-		this.router.get('/api/surfaces/plugins/installed', async (ctx) => {
-			ctx.body = this.surfaceManager.getAvailablePluginsInfo() satisfies ApiSurfacePluginInfo[]
-		})
-
-		this.router.get('/api/surfaces/plugins/enabled', async (ctx) => {
-			ctx.body = this.appConfig.get('surfacePluginsEnabled') satisfies ApiSurfacePluginsEnabled
-		})
-		this.router.post('/api/surfaces/plugins/enabled', koaBody(), async (ctx) => {
-			if (ctx.request.type != 'application/json') {
-				ctx.status = 400
-				ctx.body = 'Invalid request'
-				return
-			}
-
-			const body = ctx.request.body
-			if (!bodyIsObject(body) || !Object.values(body).every((enabled) => typeof enabled === 'boolean')) {
-				ctx.status = 400
-				ctx.body = 'Invalid request'
-				return
-			}
-
-			updateSurfacePluginsEnabledConfig(this.appConfig, body as ApiSurfacePluginsEnabled)
-
-			ctx.body = this.appConfig.get('surfacePluginsEnabled')
-		})
-
-		this.app.use(this.router.routes()).use(this.router.allowedMethods())
+		appConfig.onDidChange('restEnabled', () => this.open())
+		appConfig.onDidChange('restPort', () => this.open())
 	}
 
+	/**
+	 * Create the http server without starting it, eg for tests
+	 */
+	public createApp(): FastifyInstance {
+		return createRestApp(this.#deps, this.#webRoot)
+	}
+
+	/**
+	 * Start the server, or restart it with the latest config
+	 */
 	public open(): void {
-		this.close()
+		void this.#enqueue(async () => {
+			await this.#stop()
 
-		const enabled = this.appConfig.get('restEnabled')
-		const port = this.appConfig.get('restPort')
-
-		if (enabled && port) {
-			try {
-				this.server = this.app.listen(port)
-				this.#logger.info(`REST server starting: port: ${port}`)
-			} catch (error) {
-				this.#logger.error(`Error starting REST server: ${error}`)
+			const enabled = this.#deps.appConfig.get('restEnabled')
+			const port = this.#deps.appConfig.get('restPort')
+			if (!enabled || !port) {
+				logger.info('REST server not starting: disabled')
+				return
 			}
-		} else {
-			this.#logger.info('REST server not starting: port 0')
-		}
+
+			try {
+				this.#server = await listenOnAllInterfaces(() => this.createApp(), port)
+				logger.info(`REST server started: port: ${port}`)
+			} catch (error) {
+				logger.error(`Error starting REST server: ${error}`)
+			}
+		})
 	}
 
-	public close(): void {
-		if (this.server && this.server.listening) {
-			this.server.close()
-			this.server.closeAllConnections()
-			delete this.server
-			this.#logger.info('The rest server is closed')
-		}
+	public async close(): Promise<void> {
+		return this.#enqueue(async () => this.#stop())
 	}
-}
 
-function bodyIsObject(body: JsonValue | undefined): body is Record<string, JsonValue> {
-	return typeof body === 'object' && body !== null && !Array.isArray(body)
+	async #stop(): Promise<void> {
+		const server = this.#server
+		if (!server) return
+
+		this.#server = undefined
+		await server.close()
+		logger.info('The rest server is closed')
+	}
+
+	async #enqueue(fn: () => Promise<void>): Promise<void> {
+		this.#queue = this.#queue.then(fn).catch((e) => {
+			logger.error(`REST server error: ${e}`)
+		})
+		return this.#queue
+	}
 }
 
 function sanitizeHost(host: string): string {

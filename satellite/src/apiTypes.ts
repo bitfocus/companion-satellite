@@ -10,18 +10,30 @@ import {
 	normaliseSatelliteKeyFingerprint,
 	SATELLITE_NOISE_PROTOCOLS,
 } from '@companion-app/satellite-protocol/encryption'
-import type * as SatelliteApi from './generated/SatelliteApi/index.js'
+import type { z } from '@bitfocusas/api'
+import type {
+	ConfigDataSchema,
+	ConfigDataUpdateSchema,
+	EncryptionStatusSchema,
+	StatusResponseSchema,
+	SurfaceInfoSchema,
+	SurfacePluginInfoSchema,
+	SurfacePluginsEnabledSchema,
+	TrustedServerSchema,
+	UpdateInfoSchema,
+	UsageStatisticsSchema,
+} from './apiSchemas.js'
 
-export type ApiStatusResponse = SatelliteApi.StatusResponse
-export type ApiEncryptionStatus = SatelliteApi.EncryptionStatus
-export type ApiTrustedServer = SatelliteApi.TrustedServer
-export type ApiConfigData = SatelliteApi.ConfigData
-export type ApiConfigDataUpdate = SatelliteApi.ConfigDataUpdate
-export type ApiSurfaceInfo = SatelliteApi.SurfaceInfo
-export type ApiSurfacePluginInfo = SatelliteApi.SurfacePluginInfo
-export type ApiSurfacePluginsEnabled = Record<string, boolean>
-export type ApiUpdateInfo = SatelliteApi.UpdateInfo
-export type ApiUsageStatisticsPayload = Record<string, unknown>
+export type ApiStatusResponse = z.infer<typeof StatusResponseSchema>
+export type ApiEncryptionStatus = z.infer<typeof EncryptionStatusSchema>
+export type ApiTrustedServer = z.infer<typeof TrustedServerSchema>
+export type ApiConfigData = z.infer<typeof ConfigDataSchema>
+export type ApiConfigDataUpdate = z.infer<typeof ConfigDataUpdateSchema>
+export type ApiSurfaceInfo = z.infer<typeof SurfaceInfoSchema>
+export type ApiSurfacePluginInfo = z.infer<typeof SurfacePluginInfoSchema>
+export type ApiSurfacePluginsEnabled = z.infer<typeof SurfacePluginsEnabledSchema>
+export type ApiUpdateInfo = z.infer<typeof UpdateInfoSchema>
+export type ApiUsageStatisticsPayload = z.infer<typeof UsageStatisticsSchema>
 
 export type ApiConfigDataUpdateElectron = ApiConfigDataUpdate & Pick<Partial<ApiConfigData>, 'httpEnabled' | 'httpPort'>
 

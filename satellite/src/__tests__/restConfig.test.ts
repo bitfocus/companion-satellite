@@ -2,8 +2,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import http from 'http'
 import type { AddressInfo } from 'net'
+import type { FastifyInstance } from 'fastify'
 import Conf from 'conf'
 import { RestServer } from '../rest.js'
 import { updateConfig } from '../apiTypes.js'
@@ -12,7 +12,7 @@ import { satelliteConfigSchema, type SatelliteConfig } from '../config.js'
 describe('REST config routes', () => {
 	let dir: string
 	let appConfig: Conf<SatelliteConfig>
-	let server: http.Server
+	let server: FastifyInstance
 	let baseUrl: string
 
 	beforeEach(async () => {
@@ -25,13 +25,13 @@ describe('REST config routes', () => {
 
 		// Only the config routes are exercised, so the other dependencies are never used
 		const rest = new RestServer(dir, appConfig, {} as any, {} as any, {} as any, {} as any)
-		server = http.createServer((rest as any).app.callback())
-		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-		baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+		server = rest.createApp()
+		await server.listen({ port: 0, host: '127.0.0.1' })
+		baseUrl = `http://127.0.0.1:${(server.server.address() as AddressInfo).port}`
 	})
 
 	afterEach(async () => {
-		await new Promise((resolve) => server.close(resolve))
+		await server.close()
 		;(appConfig as any)._closeWatcher?.()
 		fs.rmSync(dir, { recursive: true, force: true })
 	})
