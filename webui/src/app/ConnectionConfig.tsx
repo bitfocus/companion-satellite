@@ -173,27 +173,15 @@ function ConnectionConfigContent({ config }: { config: ApiConfigData }): JSX.Ele
 									Announce this Satellite installation to the network.
 									<br />
 									This allows for easy setup from inside Companion.
-									{api.includeApiEnable && (
-										<>
-											<br />
-											Requires the HTTP interface to be enabled.
-										</>
-									)}
 								</>
 							}
 						>
-							<form.Subscribe
-								selector={(state) => state.values.httpEnabled}
-								children={(httpEnabled) => (
-									<Switch
-										id={field.name}
-										name={field.name}
-										checked={field.state.value && httpEnabled}
-										disabled={!httpEnabled}
-										onBlur={field.handleBlur}
-										onCheckedChange={(checked) => field.handleChange(checked)}
-									/>
-								)}
+							<Switch
+								id={field.name}
+								name={field.name}
+								checked={field.state.value}
+								onBlur={field.handleBlur}
+								onCheckedChange={(checked) => field.handleChange(checked)}
 							/>
 						</FormRow>
 					)}

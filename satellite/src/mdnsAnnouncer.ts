@@ -45,8 +45,6 @@ export class MdnsAnnouncer {
 
 	start(): void {
 		if (!this.#appConfig.get('mdnsEnabled')) return
-		// The announcement is for Companion to find the http api to configure this installation, so needs the api
-		if (!this.#appConfig.get('restEnabled')) return
 		if (this.#bonjourServices.length > 0) return
 
 		const restEnabled = this.#appConfig.get('restEnabled')
