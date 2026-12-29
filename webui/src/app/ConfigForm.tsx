@@ -1,0 +1,98 @@
+import { Label } from '@/components/ui/label'
+import { Button } from '@/components/ui/button.js'
+import type { ApiConfigData } from '../Api/types.js'
+import { useQuery } from '@tanstack/react-query'
+import { useSatelliteApi } from '@/Api/Context.js'
+import React, { JSX } from 'react'
+import { CONNECTION_CONFIG_QUERY_KEY } from './constants.js'
+import { BarLoader } from 'react-spinners'
+import { cn } from '@/lib/utils.js'
+
+/** Load the config, and show the form for it once it has loaded */
+export function ConfigLoader({ children }: { children: (config: ApiConfigData) => JSX.Element }): JSX.Element {
+	const api = useSatelliteApi()
+	const config = useQuery({ queryKey: [CONNECTION_CONFIG_QUERY_KEY], queryFn: api.getConfig, refetchInterval: 5000 })
+
+	return (
+		<>
+			{config.isLoading ? <BarLoader color="#ffffff" className="mt-4" /> : null}
+			{config.error ? <p>Error: {config.error.message.toString()}</p> : null}
+			{config.data ? children(config.data) : null}
+		</>
+	)
+}
+
+export function ConfigFormElement({
+	form,
+	children,
+}: {
+	form: { handleSubmit: () => Promise<void> }
+	children: React.ReactNode
+}): JSX.Element {
+	return (
+		<form
+			onSubmit={(e) => {
+				e.preventDefault()
+				e.stopPropagation()
+				form.handleSubmit().catch((e) => console.error(e))
+			}}
+		>
+			<div className="grid gap-3 grid-cols-4 mt-2">{children}</div>
+		</form>
+	)
+}
+
+export function SaveRow({
+	canSubmit,
+	isSubmitting,
+	isDirty,
+}: {
+	canSubmit: boolean
+	isSubmitting: boolean
+	isDirty: boolean
+}): JSX.Element {
+	return (
+		<div className="col-span-3 col-start-2 flex justify-start">
+			<Button type="submit" disabled={!canSubmit || !isDirty}>
+				{isSubmitting ? '...' : 'Save'}
+			</Button>
+		</div>
+	)
+}
+
+export function FormSection({ title, first }: { title: string; first?: boolean }): JSX.Element {
+	return (
+		<>
+			{first ? null : <hr className="col-span-3 col-start-2" />}
+			<legend className="col-span-3 col-start-2 px-1">{title}</legend>
+		</>
+	)
+}
+
+export function FormRow({
+	label,
+	htmlFor,
+	hint,
+	hidden,
+	children,
+}: {
+	label: string
+	htmlFor: string
+	hint?: string | React.ReactNode
+	hidden?: boolean
+	children: JSX.Element
+}): JSX.Element {
+	return (
+		<>
+			<Label className={cn('justify-self-end content-center', hidden && 'hidden')} htmlFor={htmlFor}>
+				{label}
+			</Label>
+			<div className={cn('col-span-3', hidden && 'hidden')}>{children}</div>
+			{hint && (
+				<div className={cn('col-span-3 col-start-2 -mt-3', hidden && 'hidden')}>
+					<p className="text-sm text-gray-500 p-1">{hint}</p>
+				</div>
+			)}
+		</>
+	)
+}
