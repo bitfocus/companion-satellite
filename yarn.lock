@@ -400,14 +400,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@companion-app/satellite-protocol@npm:^0.3.1":
-  version: 0.3.1
-  resolution: "@companion-app/satellite-protocol@npm:0.3.1"
+"@companion-app/satellite-protocol@portal:/home/julus/.t3/worktrees/companion/julian-eeb235fb-a6c19609ff16fe23/satellite-protocol::locator=satellite%40workspace%3Asatellite":
+  version: 0.0.0-use.local
+  resolution: "@companion-app/satellite-protocol@portal:/home/julus/.t3/worktrees/companion/julian-eeb235fb-a6c19609ff16fe23/satellite-protocol::locator=satellite%40workspace%3Asatellite"
   dependencies:
     zod: "npm:^4.6.7"
-  checksum: 10c0/bfca177fff338a69357b4109ec1ae26c57d918fe0afd7bde78f262d2ff41a9fc055dec8f65fefaac617f7c9dbb4ce57b83bdac337c8baf27a33f6e5110dc8173
   languageName: node
-  linkType: hard
+  linkType: soft
 
 "@companion-surface/base@npm:~1.5.0":
   version: 1.5.0
@@ -2305,6 +2304,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@types/noise-handshake@npm:^3.0.3":
+  version: 3.0.3
+  resolution: "@types/noise-handshake@npm:3.0.3"
+  dependencies:
+    "@types/node": "npm:*"
+  checksum: 10c0/1628a171155fa02224aa7a986d7d6dfb6ef817ee02954b90637dea3d5257ee63aa2472bd9ca3f3f5e3c4e4801ac381f4f4d5dace108b4a4a789e4e8890014a5b
+  languageName: node
+  linkType: hard
+
 "@types/qs@npm:*":
   version: 6.9.18
   resolution: "@types/qs@npm:6.9.18"
@@ -2988,6 +2996,18 @@ __metadata:
   languageName: node
   linkType: hard
 
+"b4a@npm:^1.1.0, b4a@npm:^1.8.1":
+  version: 1.9.1
+  resolution: "b4a@npm:1.9.1"
+  peerDependencies:
+    react-native-b4a: "*"
+  peerDependenciesMeta:
+    react-native-b4a:
+      optional: true
+  checksum: 10c0/6b3f11a2d1621d932d9accbaadac39b98fbec85bdef9b9bb6aa5d2b44bc87b27d5f3e0479f28ff3dd5536af1aa098f852ffc8966a949710aaabccce78e55384a
+  languageName: node
+  linkType: hard
+
 "b4a@npm:^1.6.4, b4a@npm:^1.9.0":
   version: 1.9.0
   resolution: "b4a@npm:1.9.0"
@@ -3011,6 +3031,46 @@ __metadata:
   version: 4.0.4
   resolution: "balanced-match@npm:4.0.4"
   checksum: 10c0/07e86102a3eb2ee2a6a1a89164f29d0dbaebd28f2ca3f5ca786f36b8b23d9e417eb3be45a4acf754f837be5ac0a2317de90d3fcb7f4f4dc95720a1f36b26a17b
+  languageName: node
+  linkType: hard
+
+"bare-addon-resolve@npm:^1.3.0":
+  version: 1.12.0
+  resolution: "bare-addon-resolve@npm:1.12.0"
+  dependencies:
+    bare-host-parser: "npm:^1.0.0"
+    bare-module-resolve: "npm:^1.10.0"
+    bare-semver: "npm:^1.0.0"
+  peerDependencies:
+    bare-url: "*"
+  peerDependenciesMeta:
+    bare-url:
+      optional: true
+  checksum: 10c0/0384f9186b842443522d623e40379e78311e58ae599807ba14fdbeb39ca43ee7a2f2536c7d966b4118296256b11d7c04d87780d20b699a393904056d452a9cf9
+  languageName: node
+  linkType: hard
+
+"bare-ansi-escapes@npm:^2.1.0":
+  version: 2.2.4
+  resolution: "bare-ansi-escapes@npm:2.2.4"
+  dependencies:
+    bare-stream: "npm:^2.6.5"
+  peerDependencies:
+    bare-buffer: "*"
+  peerDependenciesMeta:
+    bare-buffer:
+      optional: true
+  checksum: 10c0/a848470f3858e1b0927d42163365f11d0977a28d58d44a2a84495de758e03c239522ba9d32358d9be4965c13a54fa42f7cf11c4b9835b273054ccfb97c416f8e
+  languageName: node
+  linkType: hard
+
+"bare-assert@npm:^1.2.0":
+  version: 1.3.0
+  resolution: "bare-assert@npm:1.3.0"
+  dependencies:
+    bare-inspect: "npm:^3.1.5"
+    bare-type: "npm:^1.3.0"
+  checksum: 10c0/e7809bb913ed38f918696b6c6ec437194b5127e8311e9f5ce6dbe3a68c2c85ea27766db3989f273725df6508955b0df04000acdf9e4c04790407fd3340a78e8e
   languageName: node
   linkType: hard
 
@@ -3043,6 +3103,37 @@ __metadata:
   languageName: node
   linkType: hard
 
+"bare-host-parser@npm:^1.0.0":
+  version: 1.0.0
+  resolution: "bare-host-parser@npm:1.0.0"
+  checksum: 10c0/28cb978cb97a6eb28a8d58910d0c6f30ca915ab135f2e55c614576337761b7943d90d8369e6bfbcafbecb607d7a33c88604a33b95d219fef8eccf7bc45057f4c
+  languageName: node
+  linkType: hard
+
+"bare-inspect@npm:^3.1.5":
+  version: 3.1.11
+  resolution: "bare-inspect@npm:3.1.11"
+  dependencies:
+    bare-ansi-escapes: "npm:^2.1.0"
+    bare-type: "npm:^1.0.0"
+  checksum: 10c0/7d473a350675aed4bd625a0edc7ffc69cdf858936366f81dd543cac60da84b5fbca97ce701a5a79a2b290f92b71707fa3f7a5e18c22e4f50897580e7c5119639
+  languageName: node
+  linkType: hard
+
+"bare-module-resolve@npm:^1.10.0":
+  version: 1.12.6
+  resolution: "bare-module-resolve@npm:1.12.6"
+  dependencies:
+    bare-semver: "npm:^1.0.0"
+  peerDependencies:
+    bare-url: "*"
+  peerDependenciesMeta:
+    bare-url:
+      optional: true
+  checksum: 10c0/17b3ade713b97987706084e5db5fb29d552f98db10774541878bc31955d38642f66e880b7281f72f8567f12d82d9a9f5240e3fb6937c0450d6d565723da58fb2
+  languageName: node
+  linkType: hard
+
 "bare-os@npm:^3.0.1":
   version: 3.8.6
   resolution: "bare-os@npm:3.8.6"
@@ -3056,6 +3147,13 @@ __metadata:
   dependencies:
     bare-os: "npm:^3.0.1"
   checksum: 10c0/56a3ca82a9f808f4976cb1188640ac206546ce0ddff582afafc7bd2a6a5b31c3bd16422653aec656eeada2830cfbaa433c6cbf6d6b4d9eba033d5e06d60d9a68
+  languageName: node
+  linkType: hard
+
+"bare-semver@npm:^1.0.0":
+  version: 1.1.0
+  resolution: "bare-semver@npm:1.1.0"
+  checksum: 10c0/43f2dff50757d4d8018344d212d30449ea6511f190e5886135ce972c0018602a602fbb78658ae55471d7036b3d97db4b62ee23168ed4a218c2bf33e609d0cf9f
   languageName: node
   linkType: hard
 
@@ -3077,6 +3175,35 @@ __metadata:
     bare-events:
       optional: true
   checksum: 10c0/b2f306e2f23f8a53572c8df90ad71dda0d1565a7de70fef14c95259fe93421de20dfb9420b382698468cfbac4010fc260ba5bd75cca3965ebe47695d1679ad82
+  languageName: node
+  linkType: hard
+
+"bare-stream@npm:^2.6.5":
+  version: 2.13.4
+  resolution: "bare-stream@npm:2.13.4"
+  dependencies:
+    b4a: "npm:^1.8.1"
+    streamx: "npm:^2.25.0"
+    teex: "npm:^1.0.1"
+  peerDependencies:
+    bare-abort-controller: "*"
+    bare-buffer: "*"
+    bare-events: "*"
+  peerDependenciesMeta:
+    bare-abort-controller:
+      optional: true
+    bare-buffer:
+      optional: true
+    bare-events:
+      optional: true
+  checksum: 10c0/df8e4567cb6721b2e743762e82d4a15f0a1c28c0f0ace3b0fd1e9cc835ffee29880e624dcc0f3a32bcaa629d2a4edfad44dd15abbe514dae5511cb194df8f8d7
+  languageName: node
+  linkType: hard
+
+"bare-type@npm:^1.0.0, bare-type@npm:^1.3.0":
+  version: 1.6.0
+  resolution: "bare-type@npm:1.6.0"
+  checksum: 10c0/9b5378739e14302da06fec03d99477d6295d4938f48a60ad04218681982716700867d8b9d4a6f003e93ec8b5c0bf187dcd31f25782eb5ad1ef42df037e8d2356
   languageName: node
   linkType: hard
 
@@ -6793,6 +6920,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"nanoassert@npm:^2.0.0":
+  version: 2.0.0
+  resolution: "nanoassert@npm:2.0.0"
+  checksum: 10c0/fb21ce924a1ec8e8fac415a00fdd1c086c08bc185d0377e675b1d379347340fbf4a1523d8d2330e5328a542400cd7122599b6c6e21ce2ea40a9f11d68dfbfa1b
+  languageName: node
+  linkType: hard
+
 "nanoid@npm:^3.3.20":
   version: 3.3.20
   resolution: "nanoid@npm:3.3.20"
@@ -6903,6 +7037,17 @@ __metadata:
   version: 2.0.59
   resolution: "node-releases@npm:2.0.59"
   checksum: 10c0/c7fdc6c55b7e5c5fccd6274edf8afc7ab1320d7c01353cde8e60653cfd9488d4d0a5224bb4efd6d77877338f26976ae9dbcf6fb0fad75a37f37b9c22f71c9796
+  languageName: node
+  linkType: hard
+
+"noise-handshake@npm:^4.2.1":
+  version: 4.2.1
+  resolution: "noise-handshake@npm:4.2.1"
+  dependencies:
+    b4a: "npm:^1.1.0"
+    nanoassert: "npm:^2.0.0"
+    sodium-universal: "npm:^5.0.0"
+  checksum: 10c0/d354a8b104636ded01d1fe5761add46c1f310a2c35ff31f6307c9cafbac1879f1fa15bb3d1cd0baf05cd5db9e82fa68ab8a1467ce4e2c482cfa1c9d56f840fe9
   languageName: node
   linkType: hard
 
@@ -7792,6 +7937,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"require-addon@npm:^1.1.0":
+  version: 1.3.0
+  resolution: "require-addon@npm:1.3.0"
+  dependencies:
+    bare-addon-resolve: "npm:^1.3.0"
+  checksum: 10c0/30b85f36420ccee2657c42779c2662411a93d3a9ff29f02def69e4bca148c58fb9e8ad56fa4c2502ec18c5786429a9f9acfd5e47457dbd96820b89afa58bd54a
+  languageName: node
+  linkType: hard
+
 "require-directory@npm:^2.1.1":
   version: 2.1.1
   resolution: "require-directory@npm:2.1.1"
@@ -8085,7 +8239,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "satellite@workspace:satellite"
   dependencies:
-    "@companion-app/satellite-protocol": "npm:^0.3.1"
+    "@companion-app/satellite-protocol": "portal:/home/julus/.t3/worktrees/companion/julian-eeb235fb-a6c19609ff16fe23/satellite-protocol"
     "@companion-surface/host": "npm:^1.5.0"
     "@julusian/bonjour-service": "npm:^1.6.0"
     "@julusian/image-rs": "npm:^2.5.0"
@@ -8096,6 +8250,7 @@ __metadata:
     "@types/koa": "npm:^3.0.6"
     "@types/koa-static": "npm:^4.0.4"
     "@types/node": "npm:^24.19.5"
+    "@types/noise-handshake": "npm:^3.0.3"
     "@types/ws": "npm:^8.18.2"
     conf: "npm:^16.0.0"
     debounce-fn: "npm:^7.0.0"
@@ -8108,6 +8263,7 @@ __metadata:
     koa-static: "npm:^5.0.0"
     nanoid: "npm:^6.0.2"
     node-hid: "npm:^3.5.0"
+    noise-handshake: "npm:^4.2.1"
     pino: "npm:^10.4.0"
     pino-pretty: "npm:^13.2.0"
     rimraf: "npm:^6.1.6"
@@ -8410,6 +8566,30 @@ __metadata:
     ip-address: "npm:^10.1.1"
     smart-buffer: "npm:^4.2.0"
   checksum: 10c0/9ac7f4329ed064585975206d9582119a1f168b249dd6119a939f839e0ea7a590d4fdccff9a4112f13b478177207959096f70224f021eaeb3ce69bc8129f80ef4
+  languageName: node
+  linkType: hard
+
+"sodium-native@npm:^5.0.1":
+  version: 5.3.0
+  resolution: "sodium-native@npm:5.3.0"
+  dependencies:
+    bare-assert: "npm:^1.2.0"
+    require-addon: "npm:^1.1.0"
+  checksum: 10c0/85b2a2caf58562b550b690b42725bbe67bfe14cbff9ebdd098e2ef3711995384aa7f41e3f4336e74d143bb6e52d2a11841b664490301cb7513ca8c0078bac3fc
+  languageName: node
+  linkType: hard
+
+"sodium-universal@npm:^5.0.0":
+  version: 5.0.1
+  resolution: "sodium-universal@npm:5.0.1"
+  dependencies:
+    sodium-native: "npm:^5.0.1"
+  peerDependencies:
+    sodium-javascript: ~0.8.0
+  peerDependenciesMeta:
+    sodium-javascript:
+      optional: true
+  checksum: 10c0/76dc9b418696a6529b370c273055037d0f823578f4137d1ec944d883ffbc7882d739d3da21a223469f6fc48dc86457112b726a5761e6eb879c001f71e6b1f0ca
   languageName: node
   linkType: hard
 

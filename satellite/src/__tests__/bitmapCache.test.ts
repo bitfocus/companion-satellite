@@ -61,7 +61,7 @@ async function createConnectedClient(caps = 'BITMAP_CACHE=1'): Promise<{
 	}
 	internals._connected = true
 
-	const receive = (line: string) => internals._handleReceivedData(`${line}\n`)
+	const receive = (line: string) => internals._handleReceivedData(internals.socket, Buffer.from(`${line}\n`), false)
 	client.on('draw', (props) => draws.push(props))
 
 	receive('BEGIN CompanionVersion=5.2.0 ApiVersion=1.16.0')

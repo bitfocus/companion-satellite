@@ -16,6 +16,7 @@ const SERVICE_TYPES: { type: string; legacy: boolean }[] = [
 
 export class MdnsAnnouncer {
 	readonly #appConfig: Conf<SatelliteConfig>
+	readonly #publicKey: Buffer
 	// Without an error callback, a socket error is thrown and failed sends are silently dropped
 	readonly #bonjour = new Bonjour({}, (err: unknown) => {
 		console.error('mdns error', err)
@@ -23,8 +24,12 @@ export class MdnsAnnouncer {
 
 	#bonjourServices: Service[] = []
 
-	constructor(appConfig: Conf<SatelliteConfig>) {
+	/**
+	 * @param publicKey - the public key which identifies this installation to Companion
+	 */
+	constructor(appConfig: Conf<SatelliteConfig>, publicKey: Buffer) {
 		this.#appConfig = appConfig
+		this.#publicKey = publicKey
 
 		this.#appConfig.onDidChange('mdnsEnabled', () => this.#restart())
 		this.#appConfig.onDidChange('installationName', () => this.#restart())
@@ -62,6 +67,10 @@ export class MdnsAnnouncer {
 						port: restPort || 9999,
 						txt: {
 							restEnabled: restEnabled,
+							// Says this installation supports encryption, so that Companion can approve its key when adopting it.
+							// The protocols are agreed when connecting, so aren't listed here. Every protocol so far uses a
+							// Curve25519 key; a protocol needing another kind of key would add its own entry
+							publicKey: this.#publicKey.toString('hex'),
 						},
 						ttl: 150,
 						allowInvalidType: legacy,

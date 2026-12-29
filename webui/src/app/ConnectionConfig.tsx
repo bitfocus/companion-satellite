@@ -1,13 +1,18 @@
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import { useForm } from '@tanstack/react-form'
-import type { ApiConfigData } from '../Api/types.js'
+import type { ApiConfigData, ApiConfigDataUpdate } from '../Api/types.js'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSatelliteApi } from '@/Api/Context.js'
 import { Button } from '@/components/ui/button.js'
 import { Switch } from '@/components/ui/switch.js'
 import React, { JSX, useState } from 'react'
-import { CONNECTION_CONFIG_QUERY_KEY, CONNECTION_STATUS_QUERY_KEY, USAGE_STATISTICS_QUERY_KEY } from './constants.js'
+import {
+	CONNECTION_CONFIG_QUERY_KEY,
+	CONNECTION_STATUS_QUERY_KEY,
+	TRUSTED_SERVERS_QUERY_KEY,
+	USAGE_STATISTICS_QUERY_KEY,
+} from './constants.js'
 import { BarLoader } from 'react-spinners'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select.js'
 import { cn } from '@/lib/utils.js'
@@ -49,11 +54,20 @@ function ConnectionConfigContent({ config }: { config: ApiConfigData }): JSX.Ele
 			// Do something with form data
 			console.log('saving', value)
 
-			const savedData = await api.saveConfig(value)
+			// A pin belongs to an address, so only send it when it was changed, else changing the address would copy it
+			const update: ApiConfigDataUpdate = { ...value }
+			if ((value.pinnedServerFingerprint || null) === config.pinnedServerFingerprint) {
+				delete update.pinnedServerFingerprint
+			} else {
+				update.pinnedServerFingerprint = value.pinnedServerFingerprint || null
+			}
+
+			const savedData = await api.saveConfig(update)
 
 			console.log('new', savedData)
 			form.reset(savedData)
 			await queryClient.invalidateQueries({ queryKey: [CONNECTION_STATUS_QUERY_KEY] })
+			await queryClient.invalidateQueries({ queryKey: [TRUSTED_SERVERS_QUERY_KEY] })
 		},
 	})
 
@@ -155,6 +169,113 @@ function ConnectionConfigContent({ config }: { config: ApiConfigData }): JSX.Ele
 								)}
 							/>
 						</>
+					)}
+				/>
+
+				<hr className="col-span-3 col-start-2" />
+
+				<legend className="col-span-3 col-start-2 px-1">Security</legend>
+
+				<SatelliteIdentityRow />
+
+				<form.Field
+					name="encryptionRequired"
+					children={(field) => (
+						<FormRow
+							label="Require Encryption"
+							htmlFor={field.name}
+							hint={
+								<>
+									Never connect to Companion unencrypted. Older versions of Companion, without encryption support
+									(before Satellite API 1.18.0), can't be used while this is on.
+								</>
+							}
+						>
+							<Switch
+								id={field.name}
+								name={field.name}
+								checked={field.state.value}
+								onBlur={field.handleBlur}
+								onCheckedChange={(checked) => field.handleChange(checked)}
+							/>
+						</FormRow>
+					)}
+				/>
+				<form.Field
+					name="pinServerKeyOnFirstUse"
+					children={(field) => (
+						<FormRow
+							label="Pin Companion Key"
+							htmlFor={field.name}
+							hint={
+								<>
+									Remember the key of each Companion the first time an encrypted connection to it is approved, and
+									refuse to connect if it changes. This protects against something on the network pretending to be
+									Companion.
+								</>
+							}
+						>
+							<Switch
+								id={field.name}
+								name={field.name}
+								checked={field.state.value}
+								onBlur={field.handleBlur}
+								onCheckedChange={(checked) => field.handleChange(checked)}
+							/>
+						</FormRow>
+					)}
+				/>
+				<form.Field
+					name="pinnedServerFingerprint"
+					validators={{
+						onChange: ({ value }) =>
+							value && !isValidFingerprint(value) ? 'This must be a whole SHA-256 fingerprint' : undefined,
+					}}
+					children={(field) => (
+						<FormRow
+							label="Pinned Fingerprint"
+							htmlFor={field.name}
+							hint={
+								<>
+									The fingerprint Companion&apos;s key must have, for the address above. Each address has its own,
+									listed under Trusted Companions. Find it in Companion&apos;s Settings &gt; Protocols &gt; Satellite.
+									While set, the connection is always encrypted.
+									<br />
+									Clear this if Companion was reinstalled or its key was regenerated.
+									{field.state.meta.errors.length > 0 ? (
+										<>
+											<br />
+											<span className="text-red-600 dark:text-red-400">{field.state.meta.errors.join(', ')}</span>
+										</>
+									) : null}
+								</>
+							}
+						>
+							<div className="flex gap-2">
+								<Input
+									type="text"
+									id={field.name}
+									name={field.name}
+									placeholder="Not pinned"
+									className="font-mono text-xs"
+									value={field.state.value ?? ''}
+									onBlur={field.handleBlur}
+									onChange={(e) => field.handleChange(e.target.value || null)}
+								/>
+								<PinCurrentKeyButton
+									current={field.state.value}
+									onPin={(fingerprint) => field.handleChange(fingerprint)}
+								/>
+								<Button
+									type="button"
+									variant="outline"
+									disabled={!field.state.value}
+									onClick={() => field.handleChange(null)}
+								>
+									Clear
+								</Button>
+							</div>
+						</FormRow>
 					)}
 				/>
 
@@ -340,6 +461,56 @@ function ConnectionConfigContent({ config }: { config: ApiConfigData }): JSX.Ele
 				/>
 			</div>
 		</form>
+	)
+}
+
+function isValidFingerprint(value: string): boolean {
+	return /^[0-9a-f]{64}$/i.test(value.replace(/[\s:]/g, ''))
+}
+
+function useConnectionStatus() {
+	const api = useSatelliteApi()
+	return useQuery({ queryKey: [CONNECTION_STATUS_QUERY_KEY], queryFn: api.getStatus, refetchInterval: 2000 })
+}
+
+/** The fingerprint of this Satellite's own key, for comparing with what Companion shows */
+function SatelliteIdentityRow(): JSX.Element | null {
+	const status = useConnectionStatus()
+	const fingerprint = status.data?.encryption.clientFingerprint
+	if (!fingerprint) return null
+
+	return (
+		<FormRow
+			label="Satellite Fingerprint"
+			htmlFor="clientFingerprint"
+			hint="This identifies this Satellite to Companion. Compare it with the one Companion shows before approving it."
+		>
+			<Input id="clientFingerprint" readOnly className="font-mono text-xs" value={fingerprint} />
+		</FormRow>
+	)
+}
+
+/** Fill in the key of the Companion connected to now */
+function PinCurrentKeyButton({
+	current,
+	onPin,
+}: {
+	current: string | null
+	onPin: (fingerprint: string) => void
+}): JSX.Element | null {
+	const status = useConnectionStatus()
+	const fingerprint = status.data?.encryption.state === 'encrypted' ? status.data.encryption.serverFingerprint : null
+	if (!fingerprint || current) return null
+
+	return (
+		<Button
+			type="button"
+			variant="outline"
+			title={`Pin the key of the Companion connected to now: ${fingerprint}`}
+			onClick={() => onPin(fingerprint)}
+		>
+			Pin current
+		</Button>
 	)
 }
 

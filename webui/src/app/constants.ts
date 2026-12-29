@@ -9,3 +9,5 @@ export const SURFACE_PLUGINS_ENABLED_QUERY_KEY = 'surfacePluginsEnabled'
 export const UPDATE_INFO_QUERY_KEY = 'updateInfo'
 
 export const USAGE_STATISTICS_QUERY_KEY = 'usageStatistics'
+
+export const TRUSTED_SERVERS_QUERY_KEY = 'trustedServers'

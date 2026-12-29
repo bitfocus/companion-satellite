@@ -104,3 +104,31 @@ The default rest port is 9999
 - a POST request to `http://Satellite-IP:9999/api/host` with json body `{"host": "newhostip"}` or plain text `newhostip` will connect the satellite to that ip or hostname
 - a POST request to `http://Satellite-IP:9999/api/port` with `{"port": 16622}` or plain text `16622` will connect the satellite to that port
 - a POST request to `http://Satellite-IP:9999/api/config` with `{"host": "newhostip", "port": 16622}` will connect the satellite to that ip/hostname and port
+- a GET request to `http://Satellite-IP:9999/api/status` will return the connection status as json, including its encryption (see `encryption` in `openapi.yaml`)
+
+The full API is described in `openapi.yaml`.
+
+### Encryption
+
+With a Companion supporting Satellite API 1.18.0 or later, the connection to Companion is encrypted whenever Companion offers it, using
+the Noise protocol. Each Satellite installation has its own key, generated on first start, which identifies it to
+Companion. Its fingerprint is shown in the web UI and in the startup log.
+
+- **Require Encryption** (`encryptionRequired`) refuses to connect unencrypted, so a Companion without encryption
+  support can't be used.
+- **Pin Companion Key** (`pinServerKeyOnFirstUse`) remembers each Companion's key on the first approved encrypted
+  connection to it, and refuses a different key after that.
+- **Pinned Fingerprint** (`pinnedServerFingerprint`) is the fingerprint Companion's key must have, for the configured
+  address. Pins are kept per full address (eg `tcp://companion.local:16622`, or `ws://proxy/companion-a`), so several
+  Companions on one host or behind one proxy each have their own. They are listed under Trusted Companions in the web
+  UI, and by `GET /api/trusted-servers`, and can be forgotten there or with `DELETE /api/trusted-servers?address=...`.
+
+These are off by default for now, so existing setups keep working.
+
+When Companion adopts a Satellite it found over mDNS, it can set all of this up in one request, such as
+`{"host": "companion.local", "port": 16622, "encryptionRequired": true, "pinnedServerFingerprint": "3F:9A:..."}` to
+`/api/config`. The pin applies to the address sent with it. Older Satellites ignore these fields, and leave them out
+of the response, so Companion can tell whether they were applied. The mDNS announcement includes `publicKey` (the
+Satellite's Curve25519 public key, as hex) in its TXT record, which says it supports encryption, and lets Companion
+approve the key before the Satellite first connects. The supported protocols are agreed when connecting, and are
+listed in `/api/status`.

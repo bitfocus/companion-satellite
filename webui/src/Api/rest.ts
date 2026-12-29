@@ -8,6 +8,7 @@ import type {
 	ApiSurfacePluginsEnabled,
 	ApiUpdateInfo,
 	ApiUsageStatisticsPayload,
+	ApiTrustedServer,
 } from './types'
 import { createClient, createConfig } from '../../../satellite/src/generated/SatelliteApi/client/index.js'
 import {
@@ -18,8 +19,10 @@ import {
 	getSurfacePluginsEnabled,
 	getSurfacePluginsInstalled,
 	getUpdateInfo,
+	getTrustedServers,
 	getUsageStatistics,
 	postSurfaceesScan,
+	removeTrustedServer,
 	updateConfig,
 	updateSurfacePluginsEnabled,
 } from '../../../satellite/src/generated/SatelliteApi/index.js'
@@ -33,6 +36,15 @@ client.interceptors.error.use((error, response) => {
 
 export const SatelliteRestApi: SatelliteUiApi = {
 	includeApiEnable: false,
+	trustedServers: async function (): Promise<ApiTrustedServer[]> {
+		const { data, error } = await getTrustedServers({ client })
+		if (error) throw new Error(error.error)
+		return data
+	},
+	removeTrustedServer: async function (address: string): Promise<void> {
+		const { error } = await removeTrustedServer({ client, query: { address } })
+		if (error) throw new Error(typeof error === 'string' ? error : 'Failed to remove')
+	},
 	getStatus: async function (): Promise<ApiStatusResponse> {
 		const { data, error } = await getConnectionStatus({ client })
 		if (error) throw new Error(error.error)

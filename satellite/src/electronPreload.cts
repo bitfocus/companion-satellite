@@ -8,6 +8,7 @@ import type {
 	ApiSurfacePluginInfo,
 	ApiSurfacePluginsEnabled,
 	ApiUpdateInfo,
+	ApiTrustedServer,
 	ApiUsageStatisticsPayload,
 	SatelliteUiApi,
 } from './apiTypes.js'
@@ -27,6 +28,8 @@ const electronApi: SatelliteUiApi = {
 	getUpdateInfo: async (): Promise<ApiUpdateInfo | null> => ipcRenderer.invoke('getUpdateInfo'),
 	dismissUpdateInfo: async (): Promise<void> => ipcRenderer.invoke('dismissUpdateInfo'),
 	getUsageStatistics: async (): Promise<ApiUsageStatisticsPayload> => ipcRenderer.invoke('getUsageStatistics'),
+	trustedServers: async (): Promise<ApiTrustedServer[]> => ipcRenderer.invoke('trustedServers'),
+	removeTrustedServer: async (address: string): Promise<void> => ipcRenderer.invoke('removeTrustedServer', address),
 }
 
 contextBridge.exposeInMainWorld('electronApi', electronApi)

@@ -3,7 +3,9 @@ import path from 'path'
 import os from 'os'
 import { customAlphabet } from 'nanoid'
 import { SomeConnectionDetails } from './client/socketImplementations.js'
-import type { CompanionSatelliteClient } from './client/client.js'
+import type { CompanionSatelliteClient, SatelliteSecurityOptions } from './client/client.js'
+import { satelliteKeyPairFromSecret, type SatelliteKeyPair } from './client/noiseSession.js'
+import { normaliseSatelliteKeyFingerprint } from '@companion-app/satellite-protocol/encryption'
 import { assertNever, DEFAULT_TCP_PORT, DEFAULT_WS_PORT } from './lib.js'
 import debounceFn from 'debounce-fn'
 import { setMaxListeners } from 'events'
@@ -25,6 +27,18 @@ const BITMAP_CACHE_BITMAPS_PER_BUTTON: Record<BitmapCacheSize, number> = {
 	high: 64,
 }
 
+/** A Companion whose key is pinned */
+export interface TrustedServer {
+	/** The fingerprint its key must have */
+	fingerprint: string
+	/** How it was pinned: by the user or an api call, or on the first approved connection */
+	source: 'manual' | 'first-use'
+	/** When it was pinned, in ms */
+	addedAt: number
+	/** When an approved encrypted session with it was last established, in ms */
+	lastConnectedAt: number | null
+}
+
 export interface SatelliteConfig {
 	remoteProtocol: 'tcp' | 'ws'
 	remoteIp: string
@@ -39,6 +53,15 @@ export interface SatelliteConfig {
 	mdnsEnabled: boolean
 
 	bitmapCacheSize: BitmapCacheSize
+
+	/** The secret half of this installation's key pair, which identifies it to Companion. Hex */
+	clientSecretKey: string
+	/** Never connect to Companion unencrypted */
+	encryptionRequired: boolean
+	/** Pin Companion's key on the first approved encrypted connection to each server */
+	pinServerKeyOnFirstUse: boolean
+	/** The Companions whose keys are pinned, by address (see getServerAddressKey) */
+	trustedServers: Record<string, TrustedServer>
 
 	surfacePluginsEnabled: Record<string, boolean>
 
@@ -104,6 +127,39 @@ export const satelliteConfigSchema: Schema<SatelliteConfig> = {
 		default: 'medium',
 	},
 
+	clientSecretKey: {
+		type: 'string',
+		description: 'The secret key which identifies this installation to Companion. Keep this private',
+		default: '',
+	},
+	encryptionRequired: {
+		type: 'boolean',
+		description: 'Never connect to Companion unencrypted',
+		default: false,
+	},
+	pinServerKeyOnFirstUse: {
+		type: 'boolean',
+		description: "Remember Companion's key on the first encrypted connection to it, and refuse any other",
+		default: false,
+	},
+	trustedServers: {
+		type: 'object',
+		patternProperties: {
+			'': {
+				type: 'object',
+				properties: {
+					fingerprint: { type: 'string' },
+					source: { type: 'string', enum: ['manual', 'first-use'] },
+					addedAt: { type: 'number' },
+					lastConnectedAt: { type: ['number', 'null'] },
+				},
+				required: ['fingerprint', 'source', 'addedAt', 'lastConnectedAt'],
+			},
+		},
+		description: 'The Companions whose keys are pinned, by address',
+		default: {},
+	},
+
 	surfacePluginsEnabled: {
 		type: 'object',
 		patternProperties: {
@@ -161,6 +217,11 @@ export function ensureFieldsPopulated(store: Conf<SatelliteConfig>): void {
 		if (enabledPlugins[newId] === undefined && enabledPlugins[oldId] !== undefined) {
 			store.set(`surfacePluginsEnabled.${newId}`, !!enabledPlugins[oldId])
 		}
+	}
+
+	// Generate the key pair which identifies this installation, once
+	if (!/^[0-9a-f]{64}$/i.test(store.get('clientSecretKey') ?? '')) {
+		store.set('clientSecretKey', Buffer.from(satelliteKeyPairFromSecret(undefined).secretKey).toString('hex'))
 	}
 
 	// Ensure that the store with the filled in defaults is written to disk
@@ -225,4 +286,141 @@ export function listenToBitmapCacheConfigChanges(
 
 	config.onDidChange('bitmapCacheSize', update)
 	update()
+}
+
+/** The key pair which identifies this installation to Companion */
+export function getClientKeyPair(config: SatelliteConfigInstance): SatelliteKeyPair {
+	return satelliteKeyPairFromSecret(config.get('clientSecretKey'))
+}
+
+/**
+ * What a pinned key is stored under: the full address, as several Companions may share a host, on different ports or
+ * behind one reverse proxy under different paths. TCP and WebSocket to the same Companion are pinned separately
+ */
+export function getServerAddressKey(details: SomeConnectionDetails): string {
+	switch (details.mode) {
+		case 'tcp': {
+			const host = details.host
+				.trim()
+				.replace(/^\[(.*)\]$/, '$1')
+				.toLowerCase()
+			return `tcp://${host.includes(':') ? `[${host}]` : host}:${details.port}`
+		}
+		case 'ws':
+			try {
+				// Lower cases the scheme and host, and drops a default port
+				const url = new URL(details.url.trim())
+				const path = url.pathname === '/' ? '' : url.pathname.replace(/\/$/, '')
+				return `${url.protocol}//${url.host}${path}${url.search}`
+			} catch (_e) {
+				return details.url.trim()
+			}
+		default:
+			assertNever(details)
+			return ''
+	}
+}
+
+/** The fingerprint pinned for a server, if any */
+export function getPinnedServerFingerprint(
+	config: SatelliteConfigInstance,
+	details: SomeConnectionDetails,
+): string | null {
+	const pinned = config.get('trustedServers')?.[getServerAddressKey(details)]?.fingerprint
+	return (pinned && normaliseSatelliteKeyFingerprint(pinned)) || null
+}
+
+/**
+ * Compute the trusted servers with one server's pin changed. Its other details are kept when the fingerprint is the
+ * same
+ * @param fingerprint - the new fingerprint, or null to remove it
+ */
+export function withPinnedServerFingerprint(
+	servers: Record<string, TrustedServer> | undefined,
+	details: SomeConnectionDetails,
+	fingerprint: string | null,
+	source: TrustedServer['source'],
+): Record<string, TrustedServer> {
+	const result = { ...servers }
+	const key = getServerAddressKey(details)
+	if (!fingerprint) {
+		delete result[key]
+	} else if (result[key]?.fingerprint !== fingerprint) {
+		result[key] = { fingerprint, source, addedAt: Date.now(), lastConnectedAt: null }
+	}
+	return result
+}
+
+/** Forget a trusted server by its address key. Returns false when it wasn't known */
+export function removeTrustedServer(config: SatelliteConfigInstance, address: string): boolean {
+	const servers = { ...config.get('trustedServers') }
+	if (!servers[address]) return false
+	delete servers[address]
+	config.set('trustedServers', servers)
+	return true
+}
+
+export function getSecurityOptionsFromConfig(
+	config: SatelliteConfigInstance,
+	details: SomeConnectionDetails,
+): SatelliteSecurityOptions {
+	return {
+		requireEncryption: !!config.get('encryptionRequired'),
+		pinnedFingerprint: getPinnedServerFingerprint(config, details),
+	}
+}
+
+/**
+ * Keep the client's security options in step with the config. Pins Companion's key on the first approved session when
+ * pinning on first use, and records when each trusted server was last connected to
+ */
+export function listenToSecurityConfigChanges(config: SatelliteConfigInstance, client: CompanionSatelliteClient): void {
+	// Against the server currently connected to. A change of address applies its own options when it reconnects
+	const update = debounceFn(
+		() => client.setSecurityOptions(getSecurityOptionsFromConfig(config, client.connectionDetails)),
+		{ wait: 50, after: true, before: false },
+	)
+
+	config.onDidChange('encryptionRequired', update)
+	config.onDidChange('trustedServers', update)
+
+	const recordSession = (fingerprint: string, connectionDetails: SomeConnectionDetails) => {
+		const key = getServerAddressKey(connectionDetails)
+		const servers = config.get('trustedServers') ?? {}
+		const existing = servers[key]
+		if (existing) {
+			// A mismatch never gets this far, so this is the pinned key
+			if (existing.fingerprint !== fingerprint) return
+			config.set('trustedServers', { ...servers, [key]: { ...existing, lastConnectedAt: Date.now() } })
+		} else if (config.get('pinServerKeyOnFirstUse')) {
+			const now = Date.now()
+			config.set('trustedServers', {
+				...servers,
+				[key]: { fingerprint, source: 'first-use', addedAt: now, lastConnectedAt: now },
+			})
+		}
+	}
+
+	client.on('encryptedSession', ({ fingerprint, approved, connectionDetails }) => {
+		if (approved) recordSession(fingerprint, connectionDetails)
+	})
+
+	// Turning on pinning on first use pins the Companion connected to now
+	config.onDidChange('pinServerKeyOnFirstUse', (enabled) => {
+		const fingerprint = client.serverFingerprint
+		if (enabled && fingerprint && client.encryptionState === 'encrypted' && client.approved) {
+			recordSession(fingerprint, client.connectionDetails)
+		}
+	})
+}
+
+/** Connect to the server in the config, with its security options */
+export async function connectFromConfig(
+	config: SatelliteConfigInstance,
+	client: CompanionSatelliteClient,
+): Promise<void> {
+	const details = getConnectionDetailsFromConfig(config)
+	// connect() replaces the connection anyway, so there is no need to reconnect for these
+	client.setSecurityOptions(getSecurityOptionsFromConfig(config, details), false)
+	return client.connect(details)
 }
