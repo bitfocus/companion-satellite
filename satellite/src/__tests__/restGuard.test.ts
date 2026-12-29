@@ -54,6 +54,16 @@ describe('checkRestAccess', () => {
 		expect(checkRestAccess(request({ method: 'POST', host: undefined }), options)).toBeNull()
 	})
 
+	it('allows the web ui on the default http port, where the host has no port', () => {
+		const req = request({
+			method: 'POST',
+			host: 'localhost',
+			origin: 'http://localhost',
+			secFetchSite: 'same-origin',
+		})
+		expect(checkRestAccess(req, options)).toBeNull()
+	})
+
 	it('allows the web ui to make changes', () => {
 		const req = request({ method: 'POST', origin: 'http://192.168.1.20:9999', secFetchSite: 'same-origin' })
 		expect(checkRestAccess(req, options)).toBeNull()
@@ -65,6 +75,8 @@ describe('checkRestAccess', () => {
 		['an opaque origin', { origin: 'null' }],
 		['a cross-site request without an origin', { secFetchSite: 'cross-site' }],
 		['a same-site request without an origin', { secFetchSite: 'same-site' }],
+		['an https page on the same host', { host: 'localhost', origin: 'https://localhost' }],
+		['a matching origin marked as cross-site', { origin: 'http://192.168.1.20:9999', secFetchSite: 'cross-site' }],
 	])('refuses changes from %s', (_name, props) => {
 		expect(checkRestAccess(request({ method: 'POST', ...props }), options)?.code).toBe('CROSS_ORIGIN')
 	})

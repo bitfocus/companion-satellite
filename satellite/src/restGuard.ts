@@ -70,8 +70,9 @@ function parseHostHeader(host: string): string | null {
 function originMatchesHost(origin: string, host: string | undefined): boolean {
 	if (!host) return false
 	try {
-		// An opaque origin (eg a sandboxed iframe) is sent as 'null', which fails to parse
-		return new URL(origin).host.toLowerCase() === host.toLowerCase()
+		// This server is only http, so the page must be too. Comparing whole origins also takes default ports into
+		// account. An opaque origin (eg a sandboxed iframe) is sent as 'null', which fails to parse
+		return new URL(origin).origin === new URL(`http://${host}`).origin
 	} catch {
 		return false
 	}
@@ -96,12 +97,12 @@ export function checkRestAccess(request: RestAccessRequest, options: RestAccessO
 	}
 
 	if (!SAFE_METHODS.has(request.method.toUpperCase())) {
+		// Either header is enough to refuse a request. Sec-Fetch-Site is 'none' when the user made the request directly
 		const fromOtherSite =
-			request.origin !== undefined
-				? !originMatchesHost(request.origin, request.host)
-				: request.secFetchSite !== undefined &&
-					request.secFetchSite !== 'same-origin' &&
-					request.secFetchSite !== 'none'
+			(request.origin !== undefined && !originMatchesHost(request.origin, request.host)) ||
+			(request.secFetchSite !== undefined &&
+				request.secFetchSite !== 'same-origin' &&
+				request.secFetchSite !== 'none')
 		if (fromOtherSite) {
 			return { code: 'CROSS_ORIGIN', error: 'Requests from other websites are not allowed' }
 		}
