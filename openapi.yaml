@@ -1023,6 +1023,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+      security:
+        - bearerAuth: []
+        - {}
   /auth/logout:
     post:
       operationId: logout

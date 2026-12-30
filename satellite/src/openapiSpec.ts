@@ -27,6 +27,10 @@ export async function generateOpenApiSpec(): Promise<Record<string, any>> {
 				if (Array.isArray(operation?.security) && operation.security.length > 0) operation.security.push({})
 			}
 		}
+		// The status needs no login, but says who the token is for, so clients must send it there too
+		const statusOperation = (paths['/auth/status'] as Record<string, any> | undefined)?.get
+		if (!statusOperation) throw new Error('The auth status route is missing')
+		statusOperation.security = [{ bearerAuth: [] }, {}]
 		spec.servers = [{ url: API_PATH_PREFIX }]
 
 		// The tokens are random, not the JWTs the library describes
