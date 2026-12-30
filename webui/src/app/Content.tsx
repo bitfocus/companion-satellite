@@ -78,14 +78,14 @@ function AppTabs({ hasPageHeader }: { hasPageHeader: boolean }): JSX.Element {
 						<TabsTrigger className="w-full sm:w-auto sm:flex-auto" value="security">
 							Security
 						</TabsTrigger>
-						<TabsTrigger className="w-full sm:w-auto sm:flex-auto" value="settings">
-							Settings
-						</TabsTrigger>
 						{canEdit ? (
 							<TabsTrigger className="w-full sm:w-auto sm:flex-auto" value="accounts">
 								Accounts
 							</TabsTrigger>
 						) : null}
+						<TabsTrigger className="w-full sm:w-auto sm:flex-auto" value="settings">
+							Settings
+						</TabsTrigger>
 						<TabsTrigger className="w-full sm:w-auto sm:flex-auto" value="about">
 							About
 						</TabsTrigger>

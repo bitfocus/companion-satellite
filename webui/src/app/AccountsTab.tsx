@@ -63,20 +63,19 @@ export function AccountsTab(): JSX.Element {
 					title="Accounts"
 					description={
 						<>
-							Accounts for the web interface and HTTP API. Once there is an account, they need a login.
-							{api.includeLogin ? null : ' This window never needs one.'} Admins can change anything, read-only accounts
-							can only look.
+							Who can log in to the web interface and HTTP API. Admins can change anything, read-only accounts can only
+							look.{api.includeLogin ? null : ' This window never needs a login.'}
 						</>
 					}
 				/>
 
-				{status.data && !status.data.authEnabled ? (
+				{/* The web ui shows this in its header already */}
+				{!api.includeLogin && status.data && !status.data.authEnabled ? (
 					<Alert className="mb-4">
 						<ShieldAlert />
 						<AlertTitle>No login is needed</AlertTitle>
 						<AlertDescription>
-							Anyone who can reach this Satellite's web interface or HTTP API can change its settings. Add an admin
-							account to require a login.
+							Anyone who can reach this Satellite's web interface or HTTP API can change its settings.
 						</AlertDescription>
 					</Alert>
 				) : null}
@@ -241,14 +240,7 @@ function AddAccount({ isFirst }: { isFirst: boolean }): JSX.Element {
 				create.mutate()
 			}}
 		>
-			<SectionHeading
-				title="Add Account"
-				description={
-					isFirst
-						? 'The first account must be an admin. Once it is added, the web interface and HTTP API need a login.'
-						: undefined
-				}
-			/>
+			<SectionHeading title="Add Account" />
 			{create.error ? <ErrorState title="Couldn't add the account" error={create.error} /> : null}
 			<div className="grid gap-3 grid-cols-4">
 				<Label htmlFor="new-account-username" className="col-span-1">
@@ -277,8 +269,9 @@ function AddAccount({ isFirst }: { isFirst: boolean }): JSX.Element {
 				<Label htmlFor="new-account-role" className="col-span-1">
 					Role
 				</Label>
-				<div className="col-span-3">
+				<div className="col-span-3 space-y-1">
 					<RoleSelect id="new-account-role" value={isFirst ? 'admin' : role} onChange={setRole} disabled={isFirst} />
+					{isFirst ? <p className="text-xs text-muted-foreground">The first account must be an admin</p> : null}
 				</div>
 				<div className="col-span-3 col-start-2">
 					<Button type="submit" disabled={!username || password.length < PASSWORD_MIN_LENGTH || create.isPending}>
