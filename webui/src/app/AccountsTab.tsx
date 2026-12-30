@@ -92,7 +92,12 @@ export function AccountsTab(): JSX.Element {
 				{accounts.data?.length ? (
 					<ul className="divide-y rounded-lg border">
 						{accounts.data.map((account) => (
-							<AccountRow key={account.username} account={account} />
+							<AccountRow
+								key={account.username}
+								account={account}
+								isLastAdmin={account.role === 'admin' && accounts.data?.filter((a) => a.role === 'admin').length === 1}
+								isOnlyAccount={accounts.data?.length === 1}
+							/>
 						))}
 					</ul>
 				) : null}
@@ -113,7 +118,19 @@ function useInvalidateAccounts(): () => Promise<void> {
 	}
 }
 
-function AccountRow({ account }: { account: ApiAuthAccount }): JSX.Element {
+/**
+ * @param isLastAdmin Whether this is the only admin, which must stay an admin while there are other accounts
+ * @param isOnlyAccount Whether this is the only account, which can be deleted to turn the login off
+ */
+function AccountRow({
+	account,
+	isLastAdmin,
+	isOnlyAccount,
+}: {
+	account: ApiAuthAccount
+	isLastAdmin: boolean
+	isOnlyAccount: boolean
+}): JSX.Element {
 	const api = useSatelliteApi()
 	const status = useAuthStatus()
 	const invalidate = useInvalidateAccounts()
@@ -154,11 +171,17 @@ function AccountRow({ account }: { account: ApiAuthAccount }): JSX.Element {
 					</p>
 					{fromFile ? (
 						<p className="text-xs text-muted-foreground">From the auth file, so it can only be changed there</p>
+					) : isLastAdmin ? (
+						<p className="text-xs text-muted-foreground">
+							{isOnlyAccount
+								? 'The only account, so it must be an admin. Deleting it turns the login off'
+								: 'The only admin, so it must stay one'}
+						</p>
 					) : null}
 				</div>
 				<RoleSelect
 					value={account.role}
-					disabled={fromFile || busy}
+					disabled={fromFile || isLastAdmin || busy}
 					onChange={(role) => {
 						if (role !== account.role) update.mutate({ role })
 					}}
@@ -181,7 +204,7 @@ function AccountRow({ account }: { account: ApiAuthAccount }): JSX.Element {
 							type="button"
 							variant="destructive"
 							size="sm"
-							disabled={busy}
+							disabled={busy || (isLastAdmin && !isOnlyAccount)}
 							onClick={() => {
 								if (window.confirm(`Delete the account "${account.username}"?`)) remove.mutate()
 							}}
