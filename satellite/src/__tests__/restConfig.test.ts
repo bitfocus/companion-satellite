@@ -126,6 +126,14 @@ describe('REST config routes', () => {
 		expect(res.status).toBe(400)
 	})
 
+	it('serves the docs without asking the browser to upgrade to https', async () => {
+		for (const url of ['/docs/', '/docs/static/swagger-ui.css']) {
+			const res = await fetch(`${baseUrl}${url}`)
+			expect(res.status).toBe(200)
+			expect(res.headers.get('content-security-policy')).not.toContain('upgrade-insecure-requests')
+		}
+	})
+
 	it('still answers the legacy /api/connected', async () => {
 		const res = await fetch(`${baseUrl}/api/connected`)
 
