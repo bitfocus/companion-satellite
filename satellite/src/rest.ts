@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance } from 'fastify'
+import Fastify, { errorCodes, type FastifyInstance } from 'fastify'
 import fastifyStatic from '@fastify/static'
 import { APIServer, ErrorResponseSchema, ValidationError, z } from '@bitfocusas/api'
 import type { CompanionSatelliteClient } from './client/client.js'
@@ -77,6 +77,12 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
 		// parseAs: 'string' means this is always a string
 		if (body === '') return done(null, undefined)
 		void parseJson(request, body as string, done)
+	})
+	// Koa didn't read the body of those actions at all, so an empty one of any type was fine too, such as the form type
+	// which `curl -d ''` sends. Any other type with something in it is still refused
+	app.addContentTypeParser('*', { parseAs: 'string' }, (request, body, done) => {
+		if (body === '') return done(null, undefined)
+		done(new errorCodes.FST_ERR_CTP_INVALID_MEDIA_TYPE(request.headers['content-type']))
 	})
 
 	app.addHook('onError', async (request, _reply, error) => {

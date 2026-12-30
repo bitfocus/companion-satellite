@@ -118,6 +118,27 @@ describe('REST config routes', () => {
 		},
 	)
 
+	it.each(['/api/surfaces/rescan', '/api/update-info/dismiss'])(
+		'accepts an empty form body for %s, which takes no body',
+		async (url) => {
+			const res = await fetch(`${baseUrl}${url}`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/x-www-form-urlencoded' },
+				body: '',
+			})
+			expect(res.status).toBe(200)
+		},
+	)
+
+	it('still refuses a body of another type', async () => {
+		const res = await fetch(`${baseUrl}/api/surfaces/rescan`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/x-www-form-urlencoded' },
+			body: 'a=1',
+		})
+		expect(res.status).toBe(415)
+	})
+
 	it('still refuses an empty json body where one is needed', async () => {
 		const res = await fetch(`${baseUrl}/api/config`, {
 			method: 'POST',
