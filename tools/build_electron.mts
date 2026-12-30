@@ -1,5 +1,7 @@
 /* eslint-disable n/no-extraneous-import */
 /* eslint-disable n/no-process-exit */
+import { spawn } from 'child_process'
+import { createRequire } from 'module'
 import { fs, path, glob, usePowerShell, argv } from 'zx'
 import electronBuilder from 'electron-builder'
 import { fetchBuiltinSurfaceModules } from './fetch_builtin_modules.mts'
@@ -8,6 +10,31 @@ import { buildSurfaceThreadEntrypoint } from './build_thread.mts'
 
 if (process.platform === 'win32') {
 	usePowerShell() // to enable powershell
+}
+
+/** Sign a Windows binary with the script provided by the bitfocus/actions setup-windows-codesign step */
+async function signWindowsFile(script: string, file: string): Promise<void> {
+	await new Promise<void>((resolve, reject) => {
+		const child = spawn(
+			'pwsh',
+			[
+				'-NoProfile',
+				'-ExecutionPolicy',
+				'Bypass',
+				'-File',
+				script,
+				file,
+				'-Description',
+				'Bitfocus Companion Satellite',
+			],
+			{ stdio: 'inherit', timeout: 10 * 60 * 1000 },
+		)
+		child.on('error', reject)
+		child.on('exit', (code, signal) => {
+			if (code === 0) resolve()
+			else reject(new Error(`Signing ${file} failed: ${code ?? signal}`))
+		})
+	})
 }
 
 const platform = argv._[0] || `${process.platform}-${process.arch}`
@@ -132,6 +159,43 @@ if (platformInfo.platform === 'linux') {
 // perform the electron build
 await fs.remove('./electron-output')
 
+// TODO: look into publishing a pre-signed NSIS bundle once (customNsisBinary/customNsisResources with url+checksum),
+// instead of signing ~26 plugin files on every build. Signing every build is cheap but adds ~26 timestamp requests.
+const codesignScript = process.env.BF_CODESIGN_SCRIPT
+if (platformInfo.platform === 'win' && codesignScript) {
+	// The installer unpacks the NSIS plugins (eg UAC.dll) to %TEMP% and loads them; Smart App Control blocks them
+	// unless they are signed. Sign copies of the bundles electron-builder resolves, and point it at those.
+	// Load app-builder-lib from electron-builder, so it is always the copy electron-builder uses
+	const requireFromBuilder = createRequire(createRequire(import.meta.url).resolve('electron-builder'))
+	const { getMakeNsisPath, getNsisPluginsPath } = requireFromBuilder(
+		'app-builder-lib/out/toolsets/windows.js',
+	) as typeof import('app-builder-lib/out/toolsets/windows.js')
+	const nsisDir = (await getMakeNsisPath(undefined)).env?.NSISDIR
+	if (!nsisDir) throw new Error('Unable to resolve the NSIS bundle')
+	const nsisResourcesDir = path.dirname(await getNsisPluginsPath(undefined))
+
+	const signedRoot = path.resolve('electron-output/.nsis-signed')
+	const signedNsisDir = path.join(signedRoot, 'nsis')
+	const signedResourcesDir = path.join(signedRoot, 'nsis-resources')
+	await fs.copy(nsisDir, signedNsisDir)
+	await fs.copy(nsisResourcesDir, signedResourcesDir)
+
+	// Installers are built as unicode, so only the x86-unicode plugins are used
+	const pluginFiles = await glob(['nsis/Plugins/x86-unicode/*.dll', 'nsis-resources/plugins/x86-unicode/*.dll'], {
+		cwd: signedRoot,
+		absolute: true,
+		onlyFiles: true,
+	})
+	if (pluginFiles.length === 0) throw new Error('No NSIS plugins found to sign')
+	for (const file of pluginFiles) {
+		console.log(`Signing NSIS plugin ${file}`)
+		await signWindowsFile(codesignScript, file)
+	}
+
+	process.env.ELECTRON_BUILDER_NSIS_DIR = signedNsisDir
+	process.env.ELECTRON_BUILDER_NSIS_RESOURCES_DIR = signedResourcesDir
+}
+
 const options: electronBuilder.Configuration = {
 	publish: [
 		{
@@ -172,40 +236,11 @@ const options: electronBuilder.Configuration = {
 		signtoolOptions: {
 			signingHashAlgorithms: ['sha256'],
 
-			sign: async function sign(config, packager) {
-				// The bitfocus/actions setup-windows-codesign step provides the signing script.
-				// Without it this is an unsigned build.
-				const script = process.env.BF_CODESIGN_SCRIPT
-				if (!script) {
-					return
-				}
+			sign: async function sign(config) {
+				// Without the signing script this is an unsigned build
+				if (!codesignScript) return
 
-				if (!packager) throw new Error('Packager is required')
-
-				const targetPath = config.path
-				// Do not sign elevate file, because that prompts virus warning?
-				if (targetPath.endsWith('elevate.exe')) {
-					return
-				}
-
-				const vm = await packager.vm.value
-				await vm.exec(
-					'pwsh',
-					[
-						'-NoProfile',
-						'-ExecutionPolicy',
-						'Bypass',
-						'-File',
-						script,
-						targetPath,
-						'-Description',
-						'Bitfocus Companion Satellite',
-					],
-					{
-						timeout: 10 * 60 * 1000,
-						env: process.env,
-					},
-				)
+				await signWindowsFile(codesignScript, config.path)
 			},
 		},
 	},
@@ -214,6 +249,8 @@ const options: electronBuilder.Configuration = {
 		perMachine: true,
 		oneClick: false,
 		allowElevation: true,
+		// elevate.exe is only for electron-updater, which we don't use; the installer elevates with the UAC plugin
+		packElevateHelper: false,
 		artifactName: 'companion-satellite-${arch}.exe',
 		include: 'installer.nsh',
 	},

@@ -17,7 +17,14 @@ const BITMAP_CACHE_SIZE_ITEMS = [
 	{ value: 'high', label: 'High' },
 ]
 
-const FIELDS = ['mdnsEnabled', 'detailedUsageEnabled', 'bitmapCacheSize', 'httpEnabled', 'httpPort'] as const
+const FIELDS = [
+	'mdnsEnabled',
+	'detailedUsageEnabled',
+	'bitmapCacheSize',
+	'httpEnabled',
+	'httpPort',
+	'httpAllowAnyHost',
+] as const
 
 export function SettingsTab(): JSX.Element {
 	return <ConfigLoader>{(config) => <SettingsContent config={config} />}</ConfigLoader>
@@ -135,10 +142,10 @@ function SettingsContent({ config }: { config: ApiConfigData }): JSX.Element {
 				)}
 			/>
 
+			<FormSection title="HTTP Interface & API" />
+
 			{api.includeApiEnable && (
 				<>
-					<FormSection title="HTTP Interface & API" />
-
 					<form.Field
 						name="httpEnabled"
 						children={(field) => (
@@ -173,6 +180,33 @@ function SettingsContent({ config }: { config: ApiConfigData }): JSX.Element {
 					/>
 				</>
 			)}
+
+			<form.Field
+				name="httpAllowAnyHost"
+				children={(field) => (
+					<FormRow
+						label="Allow Any Hostname"
+						htmlFor={field.name}
+						hint={
+							<>
+								Allow the HTTP interface to be used through any hostname. When off, it can only be used through the IP
+								address of this machine, its hostname or its .local name.
+								<br />
+								Only turn this on if you access Satellite through another name, as it allows malicious websites to
+								change its settings.
+							</>
+						}
+					>
+						<Switch
+							id={field.name}
+							name={field.name}
+							checked={field.state.value}
+							onBlur={field.handleBlur}
+							onCheckedChange={(checked) => field.handleChange(checked)}
+						/>
+					</FormRow>
+				)}
+			/>
 
 			<form.Subscribe
 				selector={(state) => [state.canSubmit, state.isSubmitting, state.isDirty] as const}

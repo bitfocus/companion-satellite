@@ -50,8 +50,6 @@ jobs:
         uses: bitfocus/actions/windows-check-signatures@main
         with:
           path: ${{ env.INSTALL_DIR }}
-          # Deliberately left unsigned, see tools/build_electron.mts
-          exclude: elevate.exe
 
       - name: Apply App Control audit policy
         # Still launch when the signature check fails, so one run reports everything
@@ -59,6 +57,16 @@ jobs:
         uses: bitfocus/actions/windows-app-control-audit@main
         with:
           path: ${{ env.INSTALL_DIR }}
+
+      - name: Enable the http api
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          # It is off by default in the desktop app, but the launch check below uses it. The app is named 'satellite'
+          # (from satellite/package.json), which names the folder of its config
+          $configDir = Join-Path $env:APPDATA 'satellite'
+          New-Item -ItemType Directory -Force -Path $configDir | Out-Null
+          Set-Content -Path (Join-Path $configDir 'config.json') -Value '{"restEnabled": true}' -Encoding utf8NoBOM
 
       - name: Launch
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}

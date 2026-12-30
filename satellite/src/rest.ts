@@ -3,10 +3,9 @@ import Router from '@koa/router'
 import { koaBody } from 'koa-body'
 import serve from 'koa-static'
 import http from 'http'
-import type Conf from 'conf'
 import type { CompanionSatelliteClient } from './client/client.js'
 import type { SurfaceManager } from './surface-manager.js'
-import { removeTrustedServer, type SatelliteConfig } from './config.js'
+import { removeTrustedServer, type SatelliteConfigInstance } from './config.js'
 import type { UpdateChecker } from './usage/updateChecker.js'
 import type { UsageStatistics } from './usage/usageStatistics.js'
 import {
@@ -23,13 +22,14 @@ import {
 	updateSurfacePluginsEnabledConfig,
 } from './apiTypes.js'
 import { createLogger } from './logging.js'
+import { restAccessGuard } from './restGuard.js'
 import type { JsonValue } from 'type-fest'
 import { normaliseSatelliteKeyFingerprint } from '@companion-app/satellite-protocol/encryption'
 
 export class RestServer {
 	readonly #logger = createLogger('RestServer')
 
-	private readonly appConfig: Conf<SatelliteConfig>
+	private readonly appConfig: SatelliteConfigInstance
 	private readonly client: CompanionSatelliteClient
 	private readonly surfaceManager: SurfaceManager
 	private readonly updateChecker: UpdateChecker
@@ -40,7 +40,7 @@ export class RestServer {
 
 	constructor(
 		webRoot: string,
-		appConfig: Conf<SatelliteConfig>,
+		appConfig: SatelliteConfigInstance,
 		client: CompanionSatelliteClient,
 		surfaceManager: SurfaceManager,
 		updateChecker: UpdateChecker,
@@ -60,6 +60,8 @@ export class RestServer {
 		this.app.use(serve(webRoot))
 
 		this.router = new Router()
+		// This must come before the routes, so that it runs before them
+		this.router.use(restAccessGuard(() => this.appConfig.get('restAllowAnyHost')))
 
 		//GET
 		this.router.get('/api/host', async (ctx) => {
@@ -104,8 +106,8 @@ export class RestServer {
 				newPort = Number(ctx.request.body)
 			}
 
-			if (!isNaN(newPort) && newPort > 0 && newPort <= 65535) {
-				this.appConfig.set('remotePOrt', newPort)
+			if (Number.isInteger(newPort) && newPort > 0 && newPort <= 65535) {
+				this.appConfig.set('remotePort', newPort)
 
 				ctx.body = 'OK'
 			} else {
@@ -185,6 +187,15 @@ export class RestServer {
 						partialConfig.detailedUsageEnabled = detailedUsageEnabled
 					} else {
 						return reject('Invalid detailedUsageEnabled')
+					}
+				}
+
+				const httpAllowAnyHost = body.httpAllowAnyHost
+				if (httpAllowAnyHost !== undefined) {
+					if (typeof httpAllowAnyHost === 'boolean') {
+						partialConfig.httpAllowAnyHost = httpAllowAnyHost
+					} else {
+						return reject('Invalid httpAllowAnyHost')
 					}
 				}
 
@@ -297,14 +308,14 @@ export class RestServer {
 				return
 			}
 
-			if (typeof ctx.request.body !== 'object') {
+			const body = ctx.request.body
+			if (!bodyIsObject(body) || !Object.values(body).every((enabled) => typeof enabled === 'boolean')) {
 				ctx.status = 400
 				ctx.body = 'Invalid request'
 				return
 			}
 
-			const newConfig = ctx.request.body as ApiSurfacePluginsEnabled
-			updateSurfacePluginsEnabledConfig(this.appConfig, newConfig)
+			updateSurfacePluginsEnabledConfig(this.appConfig, body as ApiSurfacePluginsEnabled)
 
 			ctx.body = this.appConfig.get('surfacePluginsEnabled')
 		})

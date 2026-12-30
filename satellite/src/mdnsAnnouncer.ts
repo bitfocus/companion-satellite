@@ -1,5 +1,4 @@
-import type Conf from 'conf'
-import type { SatelliteConfig } from './config.js'
+import type { SatelliteConfigInstance } from './config.js'
 import { Bonjour, Service } from '@julusian/bonjour-service'
 import os from 'os'
 import debounceFn from 'debounce-fn'
@@ -15,7 +14,7 @@ const SERVICE_TYPES: { type: string; legacy: boolean }[] = [
 ]
 
 export class MdnsAnnouncer {
-	readonly #appConfig: Conf<SatelliteConfig>
+	readonly #appConfig: SatelliteConfigInstance
 	readonly #publicKey: Buffer
 	// Without an error callback, a socket error is thrown and failed sends are silently dropped
 	readonly #bonjour = new Bonjour({}, (err: unknown) => {
@@ -27,7 +26,7 @@ export class MdnsAnnouncer {
 	/**
 	 * @param publicKey - the public key which identifies this installation to Companion
 	 */
-	constructor(appConfig: Conf<SatelliteConfig>, publicKey: Buffer) {
+	constructor(appConfig: SatelliteConfigInstance, publicKey: Buffer) {
 		this.#appConfig = appConfig
 		this.#publicKey = publicKey
 
