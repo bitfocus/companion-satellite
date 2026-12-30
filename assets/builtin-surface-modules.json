@@ -1,52 +1,52 @@
 {
 	"blackmagic-controller": {
 		"version": "v1.0.5",
-		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/blackmagic-controller/v1.0.5-9dcda0321c79e296610ae4080aa7005eced222ac/blackmagic-controller-v1.0.5.tgz",
-		"tarSha": "2e719075e47c48122efb4cb61d88bc5c512533fe0de9e40cc7acb5f7bf1d3ea7"
+		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/blackmagic-controller/v1.0.5-9dcda0321c79-07529c73317f/blackmagic-controller-v1.0.5.tgz",
+		"tarSha": "07529c73317f930958bd6b1eb1dc92347d00b2543ba3bf780927f8786346dce9"
 	},
 	"contour-shuttle": {
 		"version": "v1.0.2",
-		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/contour-shuttle/v1.0.2-8a12e6a96970700f0434a6d2193933a1ce42c8cd/contour-shuttle-v1.0.2.tgz",
-		"tarSha": "7e06a3e3ee661612858bc5ad8b24c5b7479eb6cc5dce6b9654ff9706f5d1de38"
+		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/contour-shuttle/v1.0.2-8a12e6a96970-d6596607ff1e/contour-shuttle-v1.0.2.tgz",
+		"tarSha": "d6596607ff1e5f3fa1a5c5f35ec147488b2c07d26f335d286501c14d5a7d5449"
 	},
 	"elgato-stream-deck": {
 		"version": "v1.5.3",
-		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/elgato-stream-deck/v1.5.3-b7816a7b0c12-cd2da536da8d/elgato-stream-deck-v1.5.3.tgz",
-		"tarSha": "cd2da536da8d2b9bbd851366187e0d888162371db1c706b96ca7f0000675d111"
+		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/elgato-stream-deck/v1.5.3-b7816a7b0c12-2dd6d503a25c/elgato-stream-deck-v1.5.3.tgz",
+		"tarSha": "2dd6d503a25cc0f98cfc28e30532ed03c1c435116b177a21908e73abcc9a10bf"
 	},
 	"idisplay-infinitton": {
 		"version": "v1.0.1",
-		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/idisplay-infinitton/v1.0.1-e803b5ff8c4bb5c097873a12f90123652261fae1/idisplay-infinitton-v1.0.1.tgz",
-		"tarSha": "b9f6dedb9dbda553702d0ab648679d5a388cbe4cd0368d918ae1edfb8cf6cf05"
+		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/idisplay-infinitton/v1.0.1-e803b5ff8c4b-51c568bcd0af/idisplay-infinitton-v1.0.1.tgz",
+		"tarSha": "51c568bcd0af71bbf9275f0800e686ea47568fae0e42f15ec003a9d2523d5703"
 	},
 	"loupedeck": {
 		"version": "v1.1.1",
-		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/loupedeck/v1.1.1-f93dd8b847388d37aaa0576743260b6f729262fb/loupedeck-v1.1.1.tgz",
-		"tarSha": "d9b5b23cc6528d661242accb1a4a5e18d7f9b840453ef1cf6e15ce916b0f4ebd"
+		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/loupedeck/v1.1.1-f93dd8b84738-6d15a95c94c7/loupedeck-v1.1.1.tgz",
+		"tarSha": "6d15a95c94c717c6c8d586d0ab38b9eac69a21de8909c29d7eb49b06cb9d542c"
 	},
 	"midi": {
 		"version": "v1.1.4",
-		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/midi/v1.1.4-8af5a0e75811-4c3d7e704622/midi-v1.1.4.tgz",
-		"tarSha": "4c3d7e7046228ba0161c33e84fd438b5c8adff903cffdd97e1dd3c3b885e7855"
+		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/midi/v1.1.4-8af5a0e75811-69ebe5e898ca/midi-v1.1.4.tgz",
+		"tarSha": "69ebe5e898ca1111e0a8904d30bf7f22eaf64a46005c0087ad4c287801d22ca9"
 	},
 	"mirabox-stream-dock": {
 		"version": "v1.3.0",
-		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/mirabox-stream-dock/v1.3.0-fbb174f49016-3e03352b8d3d/mirabox-stream-dock-v1.3.0.tgz",
-		"tarSha": "3e03352b8d3d634de4442d7623d28a39d343014370485723849f77a9434a4f09"
+		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/mirabox-stream-dock/v1.3.0-fbb174f49016-ec2b26ff11d4/mirabox-stream-dock-v1.3.0.tgz",
+		"tarSha": "ec2b26ff11d4ef1f591c6ca80cbf57ed74078d34f15be4e9feab115c8e332a09"
 	},
 	"vec-footpedal": {
 		"version": "v1.0.2",
-		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/vec-footpedal/v1.0.2-bcffd4c208c8647e667684f394f2c415928d9e50/vec-footpedal-v1.0.2.tgz",
-		"tarSha": "1d59311172af507e65638f13f805c9259de91be0f6eb78d58339ae97edb4218b"
+		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/vec-footpedal/v1.0.2-bcffd4c208c8-26c5bf10fde3/vec-footpedal-v1.0.2.tgz",
+		"tarSha": "26c5bf10fde36c44fa1e3faffba2d5e0bc76c89c12de7cb46376db48da514cce"
 	},
 	"xencelabs-quick-keys": {
 		"version": "v1.0.3",
-		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/xencelabs-quick-keys/v1.0.3-a184938b03d3fc740f2cf2b23c1202863230463c/xencelabs-quick-keys-v1.0.3.tgz",
-		"tarSha": "83baf0898f17d38ec6da8ff055337ffc243d8cfd81fd078ca0aa61e3bdff9129"
+		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/xencelabs-quick-keys/v1.0.3-a184938b03d3-7b9d62b4cc64/xencelabs-quick-keys-v1.0.3.tgz",
+		"tarSha": "7b9d62b4cc64495a1b2dea37ca59c3cea501ef65078aee9ddc7949d3c408f971"
 	},
 	"xkeys": {
 		"version": "v1.0.2",
-		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/xkeys/v1.0.2-876f00ee194faa57ec14468b7019bbaa516a9e6d/xkeys-v1.0.2.tgz",
-		"tarSha": "2d8243d166fdd21208b3c008899a2a2f1c4ab4c5a4a3daebc8f49db3d65809a7"
+		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/xkeys/v1.0.2-876f00ee194f-94a427476ccd/xkeys-v1.0.2.tgz",
+		"tarSha": "94a427476ccd370d6555d8329b5a2b0aa7817670422de8502ee5748dc76c0c53"
 	}
 }
