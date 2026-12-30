@@ -70,9 +70,12 @@ function parseHostHeader(host: string): string | null {
 function originMatchesHost(origin: string, host: string | undefined): boolean {
 	if (!host) return false
 	try {
-		// This server is only http, so the page must be too. Comparing whole origins also takes default ports into
-		// account. An opaque origin (eg a sandboxed iframe) is sent as 'null', which fails to parse
-		return new URL(origin).origin === new URL(`http://${host}`).origin
+		// The page is either served by this server over http, or through a reverse proxy which adds https. The Host
+		// header names the server the browser connected to, so a proxy on another port keeps it for its own port.
+		// Comparing whole origins also takes default ports into account. An opaque origin (eg a sandboxed iframe) is
+		// sent as 'null', which fails to parse
+		const pageOrigin = new URL(origin).origin
+		return pageOrigin === new URL(`http://${host}`).origin || pageOrigin === new URL(`https://${host}`).origin
 	} catch {
 		return false
 	}

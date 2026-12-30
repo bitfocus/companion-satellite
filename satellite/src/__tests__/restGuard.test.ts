@@ -65,6 +65,14 @@ describe('checkRestAccess', () => {
 		expect(checkRestAccess(req, options)).toBeNull()
 	})
 
+	it.each([
+		['the default port', 'satellite.example.com', 'https://satellite.example.com'],
+		['another port', 'satellite.example.com:8443', 'https://satellite.example.com:8443'],
+	])('allows the web ui to make changes through an https reverse proxy on %s', (_name, host, origin) => {
+		const req = request({ method: 'POST', host, origin, secFetchSite: 'same-origin' })
+		expect(checkRestAccess(req, { ...options, allowAnyHost: true })).toBeNull()
+	})
+
 	it('allows the web ui to make changes', () => {
 		const req = request({ method: 'POST', origin: 'http://192.168.1.20:9999', secFetchSite: 'same-origin' })
 		expect(checkRestAccess(req, options)).toBeNull()
@@ -76,7 +84,8 @@ describe('checkRestAccess', () => {
 		['an opaque origin', { origin: 'null' }],
 		['a cross-site request without an origin', { secFetchSite: 'cross-site' }],
 		['a same-site request without an origin', { secFetchSite: 'same-site' }],
-		['an https page on the same host', { host: 'localhost', origin: 'https://localhost' }],
+		['an https page on another port', { host: 'localhost', origin: 'https://localhost:8443' }],
+		['an https page on the default port', { origin: 'https://192.168.1.20' }],
 		['a matching origin marked as cross-site', { origin: 'http://192.168.1.20:9999', secFetchSite: 'cross-site' }],
 	])('refuses changes from %s', (_name, props) => {
 		expect(checkRestAccess(request({ method: 'POST', ...props }), options)?.code).toBe('CROSS_ORIGIN')
