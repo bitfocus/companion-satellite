@@ -55,29 +55,29 @@ fi
 if [ -n "$SELECTED_URL" ]; then 
 	echo "Installing from $SELECTED_URL"
 
-	# download it
+	# download it. Only the compressed download goes in /tmp (often a small RAM-backed tmpfs);
+	# it is extracted directly into place, to avoid writing everything to the sd card twice
+	rm -R -f /tmp/satellite-update /tmp/satellite-update.tar.gz
 	wget "$SELECTED_URL" -O /tmp/satellite-update.tar.gz -q  --show-progress
 
 	# extract download
 	echo "Extracting..."
-	rm -R -f /tmp/satellite-update
-	mkdir /tmp/satellite-update
-	tar -xzf /tmp/satellite-update.tar.gz --strip-components=1 -C /tmp/satellite-update
+	rm -R -f /opt/companion-satellite
+	mkdir -p /opt/companion-satellite/resources
+	tar -xzf /tmp/satellite-update.tar.gz --strip-components=2 -C /opt/companion-satellite/resources --wildcards '*/resources'
 	rm /tmp/satellite-update.tar.gz
 
-	# copy across the useful files
-	rm -R -f /opt/companion-satellite
-	npx --yes @electron/asar@3 e /tmp/satellite-update/resources/app.asar /tmp/satellite-update/resources/app
-	mkdir /opt/companion-satellite
-	mv /tmp/satellite-update/resources/app /opt/companion-satellite/satellite
-	mkdir /opt/companion-satellite/webui
-	mv /tmp/satellite-update/resources/webui /opt/companion-satellite/webui/dist
-	[ -d /tmp/satellite-update/resources/node-runtimes ] && mv /tmp/satellite-update/resources/node-runtimes /opt/companion-satellite/node-runtimes
-	[ -f /tmp/satellite-update/resources/surface-entrypoint.mjs ] && mv /tmp/satellite-update/resources/surface-entrypoint.mjs /opt/companion-satellite/satellite/dist/surface-entrypoint.mjs
-	[ -d /tmp/satellite-update/resources/assets ] && mv /tmp/satellite-update/resources/assets /opt/companion-satellite/assets
-	[ -d /tmp/satellite-update/resources/modules ] && mv /tmp/satellite-update/resources/modules /opt/companion-satellite/modules
-	# mv /tmp/satellite-update/*.rules /opt/companion-satellite/
-	rm -R /tmp/satellite-update
+	# move the useful files into place (all on the same filesystem, so these are cheap renames)
+	cd /opt/companion-satellite
+	npx --yes @electron/asar@4 e resources/app.asar satellite
+	mkdir webui
+	mv resources/webui webui/dist
+	[ -d resources/node-runtimes ] && mv resources/node-runtimes node-runtimes
+	[ -f resources/surface-entrypoint.mjs ] && mv resources/surface-entrypoint.mjs satellite/dist/surface-entrypoint.mjs
+	[ -d resources/assets ] && mv resources/assets assets
+	[ -d resources/modules ] && mv resources/modules modules
+	rm -R resources
+	cd /usr/local/src/companion-satellite
 
 	echo "$SELECTED_NAME" > /opt/companion-satellite/BUILD
 
