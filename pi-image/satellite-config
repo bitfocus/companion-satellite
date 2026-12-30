@@ -21,3 +21,9 @@
 # Anonymous usage statistics are reported to help improve Satellite. Set this to false to disable the detailed statistics.
 # The privacy policy can be found at https://bitfocus.io/legal/privacy/
 # DETAILED_USAGE_STATISTICS=true
+
+# Set a password to log in to the web interface and HTTP API with, for an admin account of this username.
+# The account is created if it doesn't exist, which turns on the login. Use this to get back in if the password is lost.
+# The password must be at least 8 characters. It is removed from this file once it has been applied.
+# ADMIN_USERNAME=admin
+# ADMIN_PASSWORD=

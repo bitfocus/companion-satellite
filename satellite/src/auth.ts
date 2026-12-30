@@ -217,6 +217,29 @@ export async function loadAuthFile(filePath: string): Promise<{ accounts: AuthAc
 	return { accounts, warnings }
 }
 
+/**
+ * Make an account an admin with this password, creating it if needed. This is for recovering access, so it bypasses
+ * the api, and works on the config directly
+ */
+export async function setAdminAccount(
+	appConfig: SatelliteConfigInstance,
+	username: string,
+	password: string,
+): Promise<void> {
+	validateUsername(username)
+	validatePassword(password)
+	const passwordHash = await hashPassword(password)
+
+	const accounts = appConfig.get('authAccounts') ?? []
+	const account: AuthAccountConfig = { username, passwordHash, role: 'admin' }
+	appConfig.set(
+		'authAccounts',
+		accounts.some((existing) => existing.username === username)
+			? accounts.map((existing) => (existing.username === username ? account : existing))
+			: [...accounts, account],
+	)
+}
+
 interface Session {
 	username: string
 	/** The password hash and role of the account at login. If either has changed since, the session has ended */

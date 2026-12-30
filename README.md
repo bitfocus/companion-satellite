@@ -108,6 +108,38 @@ The default rest port is 9999
 
 The full api is described in [openapi.yaml](./openapi.yaml).
 
+### Logins
+
+By default the web UI and REST API need no login. Adding an account on the Accounts tab turns on the login for both.
+The desktop app's own window never needs one.
+
+- **Admin** accounts can change anything. **Read-only** accounts can only look, and are refused anything else with a
+  403 and code `ADMIN_REQUIRED`.
+- To use the API with a login, send `{"username": "...", "password": "..."}` to `POST /api/auth/login`. It returns a
+  `token`, which goes in an `Authorization: Bearer <token>` header on the other requests. A missing, invalid or expired
+  token is refused with a 401. Tokens last 30 days, or less if `ttlSeconds` is given, and end with
+  `POST /api/auth/logout`, when Satellite restarts, or when the account's password or role changes.
+- `GET /api/auth/status` needs no login, and says whether one is needed, and who the token sent with it is for.
+
+The headless version can also be started with `--auth-file <path>` (or the `SATELLITE_AUTH_FILE` environment
+variable), a json file of accounts which can't be changed from the UI:
+
+```json
+{
+	"accounts": [
+		{ "username": "ops", "passwordHash": "scrypt$32768$8$1$...", "role": "admin" },
+		{ "username": "monitoring", "passwordHash": "scrypt$32768$8$1$...", "role": "readonly" }
+	]
+}
+```
+
+Make a `passwordHash` with `node satellite/dist/hash-password.js`. A plaintext `password` also works, but logs a
+warning. Satellite refuses to start if the file is invalid, rather than starting without a login.
+
+If you lose the password on a Raspberry Pi, set `ADMIN_PASSWORD` (and optionally `ADMIN_USERNAME`, which defaults to
+`admin`) in the satellite-config file in the boot partition, and restart. Elsewhere, remove `authAccounts` from the
+config file while Satellite is stopped, which turns the login off.
+
 ### Encryption
 
 With a Companion supporting Satellite API 1.18.0 or later, the connection to Companion is encrypted whenever Companion offers it, using

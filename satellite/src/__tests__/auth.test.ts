@@ -10,6 +10,7 @@ import {
 	hashPassword,
 	isValidPasswordHash,
 	loadAuthFile,
+	setAdminAccount,
 	verifyPassword,
 } from '../auth.js'
 import { satelliteConfigSchema, type SatelliteConfig, type SatelliteConfigInstance } from '../config.js'
@@ -210,6 +211,36 @@ describe('AuthManager', () => {
 		auth.deleteAccount('admin')
 
 		expect(auth.enabled).toBe(false)
+	})
+
+	it('creates an admin account to recover access', async () => {
+		const auth = createManager()
+
+		await setAdminAccount(appConfig, 'admin', 'password1')
+
+		expect(auth.listAccounts()).toEqual([{ username: 'admin', role: 'admin', source: 'config' }])
+		expect(await auth.login('admin', 'password1')).not.toBeNull()
+	})
+
+	it('resets the password and role of an existing account to recover access, ending its sessions', async () => {
+		const auth = createManager()
+		await auth.createAccount('admin', 'password1', 'admin')
+		await auth.createAccount('viewer', 'password2', 'readonly')
+		const session = await auth.login('viewer', 'password2')
+
+		await setAdminAccount(appConfig, 'viewer', 'password3')
+
+		expect(auth.listAccounts()).toEqual([
+			{ username: 'admin', role: 'admin', source: 'config' },
+			{ username: 'viewer', role: 'admin', source: 'config' },
+		])
+		expect(auth.validateToken(session!.token)).toBeNull()
+		expect(await auth.login('viewer', 'password3')).not.toBeNull()
+	})
+
+	it('refuses to recover access with a short password', async () => {
+		await expect(setAdminAccount(appConfig, 'admin', 'short')).rejects.toBeInstanceOf(AuthAccountError)
+		expect(appConfig.get('authAccounts')).toEqual([])
 	})
 
 	it('counts admins from the file, and refuses to change file accounts', async () => {
