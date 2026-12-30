@@ -14,7 +14,8 @@ export default defineConfig({
 	plugins: [react(), tailwindcss()],
 	server: {
 		proxy: {
-			'/api': 'http://127.0.0.1:9999',
+			// Keep the Host header, so the api sees requests as coming from this page rather than another website
+			'/api': { target: 'http://127.0.0.1:9999', changeOrigin: false },
 		},
 	},
 	build: {
