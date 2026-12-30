@@ -23,6 +23,12 @@ const ROLE_ITEMS: { value: Role; label: string }[] = [
 
 const PASSWORD_MIN_LENGTH = 8
 
+/** Shown once the confirmation has been typed, but doesn't match */
+function PasswordMismatch({ password, confirm }: { password: string; confirm: string }): JSX.Element | null {
+	if (!confirm || confirm === password) return null
+	return <p className="text-xs text-destructive">The passwords don't match</p>
+}
+
 function RoleSelect({
 	id,
 	value,
@@ -112,6 +118,7 @@ function AccountRow({ account }: { account: ApiAuthAccount }): JSX.Element {
 	const status = useAuthStatus()
 	const invalidate = useInvalidateAccounts()
 	const [newPassword, setNewPassword] = useState<string | null>(null)
+	const [confirmPassword, setConfirmPassword] = useState('')
 
 	const isSelf = status.data?.account?.username === account.username
 
@@ -123,7 +130,10 @@ function AccountRow({ account }: { account: ApiAuthAccount }): JSX.Element {
 				await restLogin(account.username, changes.password)
 			}
 		},
-		onSuccess: () => setNewPassword(null),
+		onSuccess: () => {
+			setNewPassword(null)
+			setConfirmPassword('')
+		},
 		onSettled: invalidate,
 	})
 	const remove = useMutation({
@@ -160,7 +170,10 @@ function AccountRow({ account }: { account: ApiAuthAccount }): JSX.Element {
 							variant="outline"
 							size="sm"
 							disabled={busy}
-							onClick={() => setNewPassword(newPassword === null ? '' : null)}
+							onClick={() => {
+								setNewPassword(newPassword === null ? '' : null)
+								setConfirmPassword('')
+							}}
 						>
 							Change password
 						</Button>
@@ -181,7 +194,7 @@ function AccountRow({ account }: { account: ApiAuthAccount }): JSX.Element {
 
 			{newPassword !== null ? (
 				<form
-					className="flex flex-wrap items-center gap-3"
+					className="flex flex-wrap items-start gap-3"
 					onSubmit={(e) => {
 						e.preventDefault()
 						update.mutate({ password: newPassword })
@@ -197,7 +210,23 @@ function AccountRow({ account }: { account: ApiAuthAccount }): JSX.Element {
 						value={newPassword}
 						onChange={(e) => setNewPassword(e.target.value)}
 					/>
-					<Button type="submit" size="sm" disabled={busy || newPassword.length < PASSWORD_MIN_LENGTH}>
+					<div className="space-y-1">
+						<Input
+							type="password"
+							autoComplete="new-password"
+							aria-label={`Confirm the new password for ${account.username}`}
+							placeholder="Confirm new password"
+							className="max-w-xs"
+							value={confirmPassword}
+							onChange={(e) => setConfirmPassword(e.target.value)}
+						/>
+						<PasswordMismatch password={newPassword} confirm={confirmPassword} />
+					</div>
+					<Button
+						type="submit"
+						size="sm"
+						disabled={busy || newPassword.length < PASSWORD_MIN_LENGTH || confirmPassword !== newPassword}
+					>
 						Save password
 					</Button>
 				</form>
@@ -217,6 +246,7 @@ function AddAccount({ isFirst }: { isFirst: boolean }): JSX.Element {
 	const invalidate = useInvalidateAccounts()
 	const [username, setUsername] = useState('')
 	const [password, setPassword] = useState('')
+	const [confirmPassword, setConfirmPassword] = useState('')
 	const [role, setRole] = useState<Role>('admin')
 
 	const create = useMutation({
@@ -228,6 +258,7 @@ function AddAccount({ isFirst }: { isFirst: boolean }): JSX.Element {
 		onSuccess: () => {
 			setUsername('')
 			setPassword('')
+			setConfirmPassword('')
 			setRole('admin')
 		},
 		onSettled: invalidate,
@@ -266,6 +297,19 @@ function AddAccount({ isFirst }: { isFirst: boolean }): JSX.Element {
 					/>
 					<p className="text-xs text-muted-foreground">At least {PASSWORD_MIN_LENGTH} characters</p>
 				</div>
+				<Label htmlFor="new-account-confirm-password" className="col-span-1">
+					Confirm Password
+				</Label>
+				<div className="col-span-3 space-y-1">
+					<Input
+						id="new-account-confirm-password"
+						type="password"
+						autoComplete="new-password"
+						value={confirmPassword}
+						onChange={(e) => setConfirmPassword(e.target.value)}
+					/>
+					<PasswordMismatch password={password} confirm={confirmPassword} />
+				</div>
 				<Label htmlFor="new-account-role" className="col-span-1">
 					Role
 				</Label>
@@ -274,7 +318,12 @@ function AddAccount({ isFirst }: { isFirst: boolean }): JSX.Element {
 					{isFirst ? <p className="text-xs text-muted-foreground">The first account must be an admin</p> : null}
 				</div>
 				<div className="col-span-3 col-start-2">
-					<Button type="submit" disabled={!username || password.length < PASSWORD_MIN_LENGTH || create.isPending}>
+					<Button
+						type="submit"
+						disabled={
+							!username || password.length < PASSWORD_MIN_LENGTH || confirmPassword !== password || create.isPending
+						}
+					>
 						Add account
 					</Button>
 				</div>
