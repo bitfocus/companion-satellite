@@ -189,11 +189,10 @@ function SettingsContent({ config }: { config: ApiConfigData }): JSX.Element {
 						htmlFor={field.name}
 						hint={
 							<>
-								Allow the HTTP interface to be used through any hostname. When off, it can only be used through the IP
-								address of this machine, its hostname or its .local name.
+								By default, the HTTP interface only answers when it is accessed through this machine's IP address,
+								hostname or .local name, which protects against DNS rebinding.
 								<br />
-								Only turn this on if you access Satellite through another name, as it allows malicious websites to
-								change its settings.
+								Turn this on if you access Satellite through a reverse proxy or another DNS name.
 							</>
 						}
 					>

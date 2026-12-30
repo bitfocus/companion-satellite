@@ -38,8 +38,8 @@ function HostNotAllowedNotice({ message }: { message: string }): JSX.Element {
 				<AlertDescription>
 					<p>{message}</p>
 					<p>
-						This protects Satellite from websites which try to change its settings. Only turn on "Allow Any Hostname" if
-						you always access it through a name of your own.
+						This protects against DNS rebinding. Turn on "Allow Any Hostname" if you access Satellite through a reverse
+						proxy or another DNS name.
 					</p>
 				</AlertDescription>
 			</Alert>

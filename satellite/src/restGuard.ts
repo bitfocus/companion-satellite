@@ -90,7 +90,7 @@ export function checkRestAccess(request: RestAccessRequest, options: RestAccessO
 			return {
 				code: 'HOST_NOT_ALLOWED',
 				message:
-					`Satellite was opened as "${hostname ?? request.host}", which is not allowed as it could be a malicious website. ` +
+					`Satellite was opened as "${hostname ?? request.host}", which is not one of its own names. ` +
 					`Open it using its IP address or "${shortName}.local" instead, or turn on "Allow Any Hostname" in the settings.`,
 			}
 		}
