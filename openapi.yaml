@@ -1730,6 +1730,20 @@ paths:
                   - message
                 additionalProperties: false
                 description: Internal server error
+  /connected:
+    get:
+      operationId: getConnected
+      summary: Get whether this is connected to Companion
+      tags:
+        - Legacy
+      description: Kept for compatibility. Use /status instead
+      responses:
+        '200':
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                type: boolean
   /host:
     get:
       operationId: getHost
@@ -1775,7 +1789,7 @@ paths:
         '400':
           description: Default Response
           content:
-            text/plain:
+            application/json:
               schema:
                 type: object
                 properties:
@@ -1860,7 +1874,7 @@ paths:
         '400':
           description: Default Response
           content:
-            text/plain:
+            application/json:
               schema:
                 type: object
                 properties:

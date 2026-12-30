@@ -1,5 +1,5 @@
 # The api as released in v3.10.0, the last release before the spec was generated from the code.
-# It also describes /host and /port, which existed then but were only documented in the readme.
+# It also describes /connected, /host and /port, which existed then but were not in the spec.
 # A test checks that the generated openapi.yaml makes no breaking changes from this, other than the ones accepted in
 # SatelliteApi.breaking-ignore.txt
 openapi: 3.0.0
@@ -215,6 +215,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /connected:
+    get:
+      summary: Get whether this is connected to Companion
+      operationId: getConnected
+      responses:
+        '200':
+          description: successful operation
+          content:
+            application/json:
+              schema:
+                type: boolean
   /host:
     get:
       summary: Get the address of the Companion server to connect to

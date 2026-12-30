@@ -23,8 +23,9 @@ describe('REST config routes', () => {
 			cwd: dir,
 		})
 
-		// Only the config routes are exercised, so the other dependencies are never used
-		const rest = new RestServer(dir, appConfig, {} as any, {} as any, {} as any, {} as any)
+		// Only the config routes and /api/connected are exercised, so the other dependencies are never used
+		const client = { connected: true }
+		const rest = new RestServer(dir, appConfig, client as any, {} as any, {} as any, {} as any)
 		server = rest.createApp()
 		await server.listen({ port: 0, host: '127.0.0.1' })
 		baseUrl = `http://127.0.0.1:${(server.server.address() as AddressInfo).port}`
@@ -75,6 +76,8 @@ describe('REST config routes', () => {
 		})
 
 		expect(res.status).toBe(200)
+		expect(res.headers.get('content-type')).toMatch(/^text\/plain/)
+		expect(await res.text()).toBe('OK')
 		expect(appConfig.get('remotePort')).toBe(12345)
 	})
 
@@ -89,7 +92,17 @@ describe('REST config routes', () => {
 		})
 
 		expect(res.status).toBe(400)
+		// Errors are json, as the spec says, even from the plain text routes
+		expect(res.headers.get('content-type')).toMatch(/^application\/json/)
+		expect(await res.json()).toMatchObject({ statusCode: 400, message: 'Invalid port' })
 		expect(appConfig.get('remotePort')).toBe(16622)
+	})
+
+	it('still answers the legacy /api/connected', async () => {
+		const res = await fetch(`${baseUrl}/api/connected`)
+
+		expect(res.status).toBe(200)
+		expect(await res.json()).toBe(true)
 	})
 
 	it('saves nothing when the config schema rejects part of an update', () => {

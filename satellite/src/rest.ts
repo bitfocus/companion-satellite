@@ -209,7 +209,7 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
 
 	// Routes must be added once the plugins have loaded, for the openapi spec to include them
 	app.after(() => {
-		addLegacyRoutes(app, appConfig)
+		addLegacyRoutes(app, deps)
 
 		// This is added directly, as createEndpoint can't document the 404 response
 		app.route({
@@ -243,17 +243,31 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
 }
 
 /**
- * The original api for setting the Companion address, which takes and returns plain text.
- * These are documented in the readme, so are kept working as they were
+ * The original routes, which are kept working as they were. Most take and return plain text, and are documented in the
+ * readme
  */
-function addLegacyRoutes(app: FastifyInstance, appConfig: SatelliteConfigInstance): void {
+function addLegacyRoutes(app: FastifyInstance, { appConfig, client }: RestServerDeps): void {
 	const legacy = {
 		tags: ['Legacy'],
 		description: 'Kept for compatibility. Use /config instead, which can change all of the config at once',
-		produces: ['text/plain'],
 	}
-	const okResponse = { 200: z.literal('OK'), 400: ErrorResponseSchema }
+	// Only the successful responses are plain text. Errors are json, like the rest of the api
+	const textResponse = <T extends z.ZodType>(schema: T) => ({ content: { 'text/plain': { schema } } })
+	const okResponse = { 200: textResponse(z.literal('OK')), 400: ErrorResponseSchema }
 	const badRequest = (message: string) => ({ statusCode: 400, error: 'Bad Request', message })
+
+	app.route({
+		method: 'GET',
+		url: '/api/connected',
+		schema: {
+			tags: ['Legacy'],
+			description: 'Kept for compatibility. Use /status instead',
+			summary: 'Get whether this is connected to Companion',
+			operationId: 'getConnected',
+			response: { 200: z.boolean() },
+		},
+		handler: async () => client.connected,
+	})
 
 	app.route({
 		method: 'GET',
@@ -262,7 +276,7 @@ function addLegacyRoutes(app: FastifyInstance, appConfig: SatelliteConfigInstanc
 			...legacy,
 			summary: 'Get the address of the Companion server to connect to',
 			operationId: 'getHost',
-			response: { 200: z.string() },
+			response: { 200: textResponse(z.string()) },
 		},
 		handler: async (_request, reply) => reply.type('text/plain').send(appConfig.get('remoteIp')),
 	})
@@ -294,7 +308,7 @@ function addLegacyRoutes(app: FastifyInstance, appConfig: SatelliteConfigInstanc
 			...legacy,
 			summary: 'Get the port number of the Companion server to connect to',
 			operationId: 'getPort',
-			response: { 200: z.string() },
+			response: { 200: textResponse(z.string()) },
 		},
 		handler: async (_request, reply) => reply.type('text/plain').send(String(appConfig.get('remotePort'))),
 	})
