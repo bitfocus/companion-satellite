@@ -177,10 +177,24 @@ describe('RestServer access guard', () => {
 		expect(JSON.parse(api.text)).toMatchObject({ code: 'HOST_NOT_ALLOWED' })
 
 		// Other spellings of the path must not get around the guard
-		expect((await send('GET', '/API/CONFIG', { host })).status).not.toBe(200)
+		for (const spelling of ['/API/CONFIG', '/api/config/']) {
+			const res = await send('GET', spelling, { host })
+			expect(res.status).toBe(403)
+			expect(JSON.parse(res.text)).toMatchObject({ code: 'HOST_NOT_ALLOWED' })
+		}
 
 		const ui = await send('GET', '/', { host })
 		expect(ui.status).toBe(200)
+	})
+
+	it('matches paths ignoring case and a trailing slash, as the previous server did', async () => {
+		const host = `127.0.0.1:${port}`
+		for (const spelling of ['/API/CONFIG', '/api/config/']) {
+			expect((await send('GET', spelling, { host })).status).toBe(200)
+		}
+		const res = await send('POST', '/api/host/', { host, 'content-type': 'text/plain' }, 'companion2.local')
+		expect(res.status).toBe(200)
+		expect(appConfig.get('remoteIp')).toBe('companion2.local')
 	})
 
 	it('allows a rebound hostname once any hostname is allowed', async () => {

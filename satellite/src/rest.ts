@@ -56,7 +56,12 @@ const logger = createLogger('RestServer')
 export function createRestApp(deps: RestServerDeps, webRoot: string | null): FastifyInstance {
 	const { appConfig, client, surfaceManager, updateChecker, usageStatistics } = deps
 
-	const app = Fastify({ logger: false, forceCloseConnections: true })
+	const app = Fastify({
+		logger: false,
+		forceCloseConnections: true,
+		// Match paths as the previous server did, so that scripts using other spellings keep working
+		routerOptions: { ignoreTrailingSlash: true, caseSensitive: false },
+	})
 
 	// This is added before anything else, so that refused requests go no further
 	app.addHook(
