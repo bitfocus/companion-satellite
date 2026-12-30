@@ -10,7 +10,7 @@ import { SettingsTab } from './SettingsTab'
 import { UpdateNotice } from './UpdateNotice'
 import { AccountsTab } from './AccountsTab'
 import { AuthGate, AuthNotice } from './AuthGate'
-import { useCanEdit } from './authHooks'
+import { useAuthStatus, useCanEdit } from './authHooks'
 import { MyErrorBoundary } from '@/Util/ErrorBoundary'
 import { JSX, useEffect, useState } from 'react'
 
@@ -40,6 +40,8 @@ export function AppContent({ hasPageHeader }: { hasPageHeader: boolean }): JSX.E
 function AppTabs({ hasPageHeader }: { hasPageHeader: boolean }): JSX.Element {
 	// A readonly account can look at everything apart from the accounts, but change nothing
 	const canEdit = useCanEdit()
+	// Only removed for a readonly account, so that logging in again (eg after the session expired) keeps what was typed
+	const isReadonly = useAuthStatus().data?.account?.role === 'readonly'
 
 	// The tab is reflected in the url hash, so that the desktop app can open a specific tab (eg about from the tray)
 	const [tab, setTab] = useState(getTabFromHash)
@@ -111,7 +113,7 @@ function AppTabs({ hasPageHeader }: { hasPageHeader: boolean }): JSX.Element {
 								<SettingsTab />
 							</MyErrorBoundary>
 						</TabsContent>
-						{canEdit ? (
+						{!isReadonly ? (
 							<TabsContent value="accounts">
 								<MyErrorBoundary>
 									<AccountsTab />

@@ -4,10 +4,13 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Download, Info, X } from 'lucide-react'
 import React, { JSX } from 'react'
 import { UPDATE_INFO_QUERY_KEY } from './constants'
+import { useCanEdit } from './authHooks'
 
 export function UpdateNotice(): JSX.Element | null {
 	const api = useSatelliteApi()
 	const queryClient = useQueryClient()
+	// Dismissing is saved for everyone, so a readonly account can't
+	const canEdit = useCanEdit()
 
 	const updateInfo = useQuery({ queryKey: [UPDATE_INFO_QUERY_KEY], queryFn: api.getUpdateInfo, refetchInterval: 60000 })
 	const dismiss = useMutation({
@@ -50,16 +53,18 @@ export function UpdateNotice(): JSX.Element | null {
 							Download v{info.version}
 						</a>
 					) : null}
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						aria-label="Dismiss"
-						title={`Hide until a version newer than v${info.version} is available`}
-						disabled={dismiss.isPending}
-						onClick={() => dismiss.mutate()}
-					>
-						<X />
-					</Button>
+					{canEdit ? (
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							aria-label="Dismiss"
+							title={`Hide until a version newer than v${info.version} is available`}
+							disabled={dismiss.isPending}
+							onClick={() => dismiss.mutate()}
+						>
+							<X />
+						</Button>
+					) : null}
 				</div>
 			)
 		case 'beta':

@@ -43,14 +43,20 @@ import { getAuthToken, reportLoginNeeded, setAuthToken } from './authToken.js'
 // The token is sent with every request which can need one
 const client = createClient(createConfig({ baseUrl: '/api', auth: () => getAuthToken() ?? undefined }))
 // Transport failures (eg network errors) have no response, rethrow them so they don't look like an error response
-client.interceptors.error.use((error, response) => {
+client.interceptors.error.use((error, response, request) => {
 	if (!response) throw new Error("Couldn't reach Satellite", { cause: error })
 
 	if (response.status === 403 && isErrorBody(error) && error.code === 'HOST_NOT_ALLOWED') {
 		reportHostNotAllowed(error.message)
 	}
-	// A wrong password at login is the login form's to report. Anything else means the token is missing or has expired
-	if (response.status === 401 && !new URL(response.url).pathname.endsWith('/auth/login')) {
+	// A wrong password at login is the login form's to report. Anything else means the token is missing or has expired,
+	// unless it was sent before a newer login, which this refusal says nothing about
+	const sentToken = request?.headers.get('Authorization')?.replace(/^Bearer /, '') ?? null
+	if (
+		response.status === 401 &&
+		!new URL(response.url).pathname.endsWith('/auth/login') &&
+		sentToken === getAuthToken()
+	) {
 		reportLoginNeeded()
 	}
 

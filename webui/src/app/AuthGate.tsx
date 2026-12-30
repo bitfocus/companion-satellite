@@ -23,7 +23,9 @@ function RestAuthGate({ children }: { children: ReactNode }): JSX.Element {
 	const status = useAuthStatus()
 	const loginNeeded = useLoginNeeded()
 
-	const needsLogin = loginNeeded || (!!status.data?.authEnabled && !status.data.account)
+	// Once there are no accounts, an earlier refusal no longer matters
+	const needsLogin =
+		status.data?.authEnabled !== false && (loginNeeded || (!!status.data?.authEnabled && !status.data.account))
 
 	return (
 		<>
