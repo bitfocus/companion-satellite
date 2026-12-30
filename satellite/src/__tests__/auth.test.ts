@@ -254,6 +254,46 @@ describe('AuthManager', () => {
 		expect(() => auth.deleteAccount('ops')).toThrow(AuthAccountError)
 		await expect(auth.createAccount('ops', 'password3', 'admin')).rejects.toMatchObject({ statusCode: 409 })
 	})
+
+	it('refuses an auth file without an admin, unless the config has one', async () => {
+		const viewer = { username: 'viewer', passwordHash: await hashPassword('password1'), role: 'readonly' as const }
+		expect(() => createManager([viewer])).toThrow(AuthAccountError)
+
+		appConfig.set('authAccounts', [
+			{ username: 'admin', passwordHash: await hashPassword('password2'), role: 'admin' },
+		])
+		expect(() => createManager([viewer])).not.toThrow()
+
+		// A config admin hidden by a readonly file account of the same name doesn't count
+		appConfig.set('authAccounts', [
+			{ username: 'viewer', passwordHash: await hashPassword('password2'), role: 'admin' },
+		])
+		expect(() => createManager([viewer])).toThrow(AuthAccountError)
+	})
+
+	it('ignores config accounts hidden by a file account when counting admins', async () => {
+		const passwordHash = await hashPassword('password1')
+		appConfig.set('authAccounts', [
+			{ username: 'ops', passwordHash, role: 'admin' },
+			{ username: 'backup', passwordHash, role: 'admin' },
+		])
+		const auth = createManager([{ username: 'ops', passwordHash, role: 'readonly' }])
+
+		expect(() => auth.deleteAccount('backup')).toThrow(AuthAccountError)
+		await expect(auth.updateAccount('backup', { role: 'readonly' })).rejects.toMatchObject({ statusCode: 409 })
+	})
+
+	it('ends sessions on a role change, even once the role is changed back', async () => {
+		const auth = createManager()
+		await auth.createAccount('admin', 'password1', 'admin')
+		await auth.createAccount('ops', 'password1', 'admin')
+		const { token } = (await auth.login('ops', 'password1'))!
+
+		await auth.updateAccount('ops', { role: 'readonly' })
+		await auth.updateAccount('ops', { role: 'admin' })
+
+		expect(auth.validateToken(token)).toBeNull()
+	})
 })
 
 describe('loadAuthFile', () => {

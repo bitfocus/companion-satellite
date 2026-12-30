@@ -138,7 +138,9 @@ warning. Satellite refuses to start if the file is invalid, rather than starting
 
 If you lose the password on a Raspberry Pi, set `ADMIN_PASSWORD` (and optionally `ADMIN_USERNAME`, which defaults to
 `admin`) in the satellite-config file in the boot partition, and restart. Elsewhere, remove `authAccounts` from the
-config file while Satellite is stopped, which turns the login off.
+config file while Satellite is stopped, which turns the login off when there is no auth file. For an account in the
+auth file, replace its `passwordHash` with a new one from `hash-password.js`, and restart Satellite. The auth file also
+wins over the config for an account of the same name, so `ADMIN_PASSWORD` can't reset one of those.
 
 ### Encryption
 

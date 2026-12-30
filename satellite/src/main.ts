@@ -78,6 +78,15 @@ const appConfig = openHeadlessConfig(rawConfigPath)
 
 logger.info(`Starting with config: ${appConfig.path}`)
 
+let auth: AuthManager
+try {
+	auth = new AuthManager(appConfig, authFileAccounts)
+} catch (e) {
+	logger.error(e instanceof Error ? e.message : String(e))
+	await flushLogger()
+	process.exit(1)
+}
+
 const webRoot = fileURLToPath(new URL('../../webui/dist', import.meta.url))
 
 const appInfo = getAppInfo(false)
@@ -88,7 +97,6 @@ logger.info(`Satellite key fingerprint: ${client.fingerprint}`)
 const surfaceManager = await SurfaceManager.create(client, appConfig.get('surfacePluginsEnabled'), false)
 const updateChecker = new UpdateChecker(appInfo, appConfig)
 const usageStatistics = new UsageStatistics(appInfo, appConfig, client, surfaceManager)
-const auth = new AuthManager(appConfig, authFileAccounts)
 const server = new RestServer(webRoot, appConfig, client, surfaceManager, updateChecker, usageStatistics, auth)
 const mdnsAnnouncer = new MdnsAnnouncer(appConfig, client.publicKey)
 

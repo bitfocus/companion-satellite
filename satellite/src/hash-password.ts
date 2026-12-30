@@ -46,8 +46,10 @@ async function readHiddenLine(prompt: string): Promise<string> {
 }
 
 async function readPipedPassword(): Promise<string> {
-	let input = ''
-	for await (const chunk of process.stdin) input += String(chunk)
+	// Decoded as a whole, as a character can be split between chunks
+	const chunks: Buffer[] = []
+	for await (const chunk of process.stdin) chunks.push(chunk as Buffer)
+	const input = Buffer.concat(chunks).toString('utf8')
 	// A trailing newline (eg from echo) is not part of the password
 	return input.replace(/\r?\n$/, '')
 }

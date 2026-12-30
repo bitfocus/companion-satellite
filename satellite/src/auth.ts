@@ -271,6 +271,19 @@ export class AuthManager {
 		this.#appConfig = appConfig
 		this.#fileAccounts = fileAccounts
 		this.#now = now
+
+		// The auth file can't be changed from the ui, so without an admin nobody could manage the accounts
+		if (fileAccounts.length > 0 && !this.#hasAdmin(this.#configAccounts())) {
+			throw new AuthAccountError('The auth file needs an admin account, as the config has none', 400)
+		}
+	}
+
+	/** Whether these config accounts, together with the file accounts, leave an admin. Or no accounts at all */
+	#hasAdmin(configAccounts: readonly AuthAccountConfig[]): boolean {
+		const fileNames = new Set(this.#fileAccounts.map((account) => account.username))
+		// A config account with the name of a file account is hidden by it
+		const all = [...this.#fileAccounts, ...configAccounts.filter((account) => !fileNames.has(account.username))]
+		return all.length === 0 || all.some((account) => account.role === 'admin')
 	}
 
 	#configAccounts(): AuthAccountConfig[] {
@@ -410,6 +423,8 @@ export class AuthManager {
 				: account,
 		)
 		this.#saveAccounts(accounts)
+		// End its sessions now, rather than when they are next used, so that changing the role back doesn't revive them
+		this.#endSessions(username)
 
 		const account = accounts.find((account) => account.username === username)!
 		return { username, role: account.role, source: 'config' }
@@ -418,6 +433,13 @@ export class AuthManager {
 	deleteAccount(username: string): void {
 		this.#getChangeableAccount(username)
 		this.#saveAccounts(this.#configAccounts().filter((account) => account.username !== username))
+		this.#endSessions(username)
+	}
+
+	#endSessions(username: string): void {
+		for (const [key, session] of this.#sessions) {
+			if (session.username === username) this.#sessions.delete(key)
+		}
 	}
 
 	#getChangeableAccount(username: string): AuthAccountConfig {
@@ -433,8 +455,7 @@ export class AuthManager {
 	 * the api need no login again
 	 */
 	#saveAccounts(accounts: AuthAccountConfig[]): void {
-		const all = [...this.#fileAccounts, ...accounts]
-		if (all.length > 0 && !all.some((account) => account.role === 'admin')) {
+		if (!this.#hasAdmin(accounts)) {
 			throw new AuthAccountError('There must be at least one admin account', 409)
 		}
 		this.#appConfig.set('authAccounts', accounts)
