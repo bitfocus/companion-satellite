@@ -32,7 +32,8 @@ function RestAuthGate({ children }: { children: ReactNode }): JSX.Element {
 		<>
 			{needsLogin ? <LoginForm /> : null}
 			{!needsLogin && status.isLoading ? <LoadingState /> : null}
-			<div hidden={needsLogin || !status.data}>
+			{/* If the status can't be loaded, the ui is shown anyway, so that each section says what failed */}
+			<div hidden={needsLogin || status.isLoading}>
 				{status.data ? <AuthNotice status={status.data} /> : null}
 				{children}
 			</div>

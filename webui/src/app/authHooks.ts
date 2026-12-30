@@ -9,7 +9,13 @@ export function useAuthStatus(): UseQueryResult<ApiAuthStatus> {
 	const api = useSatelliteApi()
 	// Keyed by the token, so that logging in or out shows straight away
 	const token = useAuthToken()
-	return useQuery({ queryKey: [AUTH_STATUS_QUERY_KEY, token], queryFn: api.getAuthStatus, refetchInterval: 10000 })
+	return useQuery({
+		queryKey: [AUTH_STATUS_QUERY_KEY, token],
+		queryFn: api.getAuthStatus,
+		refetchInterval: 10000,
+		// The whole ui waits for this, so don't spend long retrying when Satellite can't be reached
+		retry: 1,
+	})
 }
 
 /**
