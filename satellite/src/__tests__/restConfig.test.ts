@@ -23,9 +23,18 @@ describe('REST config routes', () => {
 			cwd: dir,
 		})
 
-		// Only the config routes and /api/connected are exercised, so the other dependencies are never used
+		// The other dependencies are only used by routes these tests don't call
 		const client = { connected: true }
-		const rest = new RestServer(dir, appConfig, client as any, {} as any, {} as any, {} as any)
+		const surfaceManager = { scanForSurfaces: () => undefined }
+		const updateChecker = { dismiss: () => undefined }
+		const rest = new RestServer(
+			dir,
+			appConfig,
+			client as any,
+			surfaceManager as any,
+			updateChecker as any,
+			{} as any,
+		)
 		server = rest.createApp()
 		await server.listen({ port: 0, host: '127.0.0.1' })
 		baseUrl = `http://127.0.0.1:${(server.server.address() as AddressInfo).port}`
@@ -96,6 +105,25 @@ describe('REST config routes', () => {
 		expect(res.headers.get('content-type')).toMatch(/^application\/json/)
 		expect(await res.json()).toMatchObject({ statusCode: 400, message: 'Invalid port' })
 		expect(appConfig.get('remotePort')).toBe(16622)
+	})
+
+	it.each(['/api/surfaces/rescan', '/api/update-info/dismiss'])(
+		'accepts an empty json body for %s, which takes no body',
+		async (url) => {
+			const res = await fetch(`${baseUrl}${url}`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+			})
+			expect(res.status).toBe(200)
+		},
+	)
+
+	it('still refuses an empty json body where one is needed', async () => {
+		const res = await fetch(`${baseUrl}/api/config`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+		})
+		expect(res.status).toBe(400)
 	})
 
 	it('still answers the legacy /api/connected', async () => {

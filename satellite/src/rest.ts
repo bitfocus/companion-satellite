@@ -69,6 +69,16 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
 		restAccessGuard(() => appConfig.get('restAllowAnyHost')),
 	)
 
+	// Koa accepted an empty json body, which some clients send for the actions that take no body. A route which needs
+	// a body still refuses one which is empty, as it fails validation
+	app.removeContentTypeParser('application/json')
+	const parseJson = app.getDefaultJsonParser('error', 'error')
+	app.addContentTypeParser('application/json', { parseAs: 'string' }, (request, body, done) => {
+		// parseAs: 'string' means this is always a string
+		if (body === '') return done(null, undefined)
+		void parseJson(request, body as string, done)
+	})
+
 	app.addHook('onError', async (request, _reply, error) => {
 		if (!error.statusCode || error.statusCode >= 500) {
 			logger.error(`${request.method} ${request.url} failed: ${error.message}`)
