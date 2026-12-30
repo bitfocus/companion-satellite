@@ -57,6 +57,8 @@ if (!lock) {
 const appConfig = new electronStore<SatelliteConfig>({
 	// schema: satelliteConfigSchema,
 	// migrations: satelliteConfigMigrations,
+	// The file holds this installation's private key
+	configFileMode: 0o600,
 })
 setMaxListeners(0, appConfig.events)
 ensureFieldsPopulated(appConfig, {
