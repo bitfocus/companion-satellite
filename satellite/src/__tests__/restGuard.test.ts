@@ -4,6 +4,7 @@ import os from 'os'
 import path from 'path'
 import http from 'http'
 import type { AddressInfo } from 'net'
+import type { FastifyInstance } from 'fastify'
 import Conf from 'conf'
 import { RestServer } from '../rest.js'
 import { satelliteConfigSchema, type SatelliteConfig } from '../config.js'
@@ -64,6 +65,14 @@ describe('checkRestAccess', () => {
 		expect(checkRestAccess(req, options)).toBeNull()
 	})
 
+	it.each([
+		['the default port', 'satellite.example.com', 'https://satellite.example.com'],
+		['another port', 'satellite.example.com:8443', 'https://satellite.example.com:8443'],
+	])('allows the web ui to make changes through an https reverse proxy on %s', (_name, host, origin) => {
+		const req = request({ method: 'POST', host, origin, secFetchSite: 'same-origin' })
+		expect(checkRestAccess(req, { ...options, allowAnyHost: true })).toBeNull()
+	})
+
 	it('allows the web ui to make changes', () => {
 		const req = request({ method: 'POST', origin: 'http://192.168.1.20:9999', secFetchSite: 'same-origin' })
 		expect(checkRestAccess(req, options)).toBeNull()
@@ -75,7 +84,8 @@ describe('checkRestAccess', () => {
 		['an opaque origin', { origin: 'null' }],
 		['a cross-site request without an origin', { secFetchSite: 'cross-site' }],
 		['a same-site request without an origin', { secFetchSite: 'same-site' }],
-		['an https page on the same host', { host: 'localhost', origin: 'https://localhost' }],
+		['an https page on another port', { host: 'localhost', origin: 'https://localhost:8443' }],
+		['an https page on the default port', { origin: 'https://192.168.1.20' }],
 		['a matching origin marked as cross-site', { origin: 'http://192.168.1.20:9999', secFetchSite: 'cross-site' }],
 	])('refuses changes from %s', (_name, props) => {
 		expect(checkRestAccess(request({ method: 'POST', ...props }), options)?.code).toBe('CROSS_ORIGIN')
@@ -108,7 +118,7 @@ describe('checkRestAccess', () => {
 describe('RestServer access guard', () => {
 	let dir: string
 	let appConfig: Conf<SatelliteConfig>
-	let server: http.Server
+	let server: FastifyInstance
 	let port: number
 
 	beforeEach(async () => {
@@ -122,13 +132,13 @@ describe('RestServer access guard', () => {
 
 		const surfaceManager = { scanForSurfaces: () => undefined }
 		const rest = new RestServer(dir, appConfig, {} as any, surfaceManager as any, {} as any, {} as any)
-		server = http.createServer((rest as any).app.callback())
-		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-		port = (server.address() as AddressInfo).port
+		server = rest.createApp()
+		await server.listen({ port: 0, host: '127.0.0.1' })
+		port = (server.server.address() as AddressInfo).port
 	})
 
 	afterEach(async () => {
-		await new Promise((resolve) => server.close(resolve))
+		await server.close()
 		;(appConfig as any)._closeWatcher?.()
 		fs.rmSync(dir, { recursive: true, force: true })
 	})
@@ -175,11 +185,25 @@ describe('RestServer access guard', () => {
 		expect(api.status).toBe(403)
 		expect(JSON.parse(api.text)).toMatchObject({ code: 'HOST_NOT_ALLOWED' })
 
-		// The route matching is case insensitive, so this must be refused too
-		expect((await send('GET', '/API/CONFIG', { host })).status).toBe(403)
+		// Other spellings of the path must not get around the guard
+		for (const spelling of ['/API/CONFIG', '/api/config/']) {
+			const res = await send('GET', spelling, { host })
+			expect(res.status).toBe(403)
+			expect(JSON.parse(res.text)).toMatchObject({ code: 'HOST_NOT_ALLOWED' })
+		}
 
 		const ui = await send('GET', '/', { host })
 		expect(ui.status).toBe(200)
+	})
+
+	it('matches paths ignoring case and a trailing slash, as the previous server did', async () => {
+		const host = `127.0.0.1:${port}`
+		for (const spelling of ['/API/CONFIG', '/api/config/']) {
+			expect((await send('GET', spelling, { host })).status).toBe(200)
+		}
+		const res = await send('POST', '/api/host/', { host, 'content-type': 'text/plain' }, 'companion2.local')
+		expect(res.status).toBe(200)
+		expect(appConfig.get('remoteIp')).toBe('companion2.local')
 	})
 
 	it('allows a rebound hostname once any hostname is allowed', async () => {

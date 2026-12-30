@@ -127,7 +127,7 @@ export const satelliteConfigSchema: Schema<SatelliteConfig> = {
 	restAllowAnyHost: {
 		type: 'boolean',
 		description:
-			'Allow the HTTP api to be used through any hostname, rather than only the IP addresses and names of this machine. This makes it possible for websites to change the config, using DNS rebinding',
+			'Allow the HTTP api to be used through any hostname, rather than only the IP addresses and names of this machine. Leaving this off protects against DNS rebinding',
 		default: false,
 	},
 	mdnsEnabled: {

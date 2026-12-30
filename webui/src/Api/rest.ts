@@ -33,25 +33,31 @@ const client = createClient(createConfig({ baseUrl: '/api' }))
 client.interceptors.error.use((error, response) => {
 	if (!response) throw new Error("Couldn't reach Satellite", { cause: error })
 
-	if (
-		response.status === 403 &&
-		typeof error === 'object' &&
-		error !== null &&
-		'code' in error &&
-		error.code === 'HOST_NOT_ALLOWED' &&
-		'error' in error &&
-		typeof error.error === 'string'
-	) {
-		reportHostNotAllowed(error.error)
+	if (response.status === 403 && isErrorBody(error) && error.code === 'HOST_NOT_ALLOWED') {
+		reportHostNotAllowed(error.message)
 	}
 
 	return error
 })
 
-/** An error response may have no body, eg from a proxy that can't reach Satellite, so then describe it by its status */
+interface ErrorBody {
+	message: string
+	code?: string
+	details?: Array<{ field: string; message: string }>
+}
+
+function isErrorBody(error: unknown): error is ErrorBody {
+	return typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string'
+}
+
+/**
+ * Turn an error response into an Error, with the problem with each field when the request was invalid.
+ * An error response may have no body, eg from a proxy that can't reach Satellite, so then describe it by its status
+ */
 function toError(error: unknown, response: Response | undefined): Error {
-	if (typeof error === 'object' && error && 'error' in error && typeof error.error === 'string' && error.error) {
-		return new Error(error.error)
+	if (isErrorBody(error) && error.message) {
+		const details = error.details?.map((detail) => `${detail.field}: ${detail.message}`) ?? []
+		return new Error([error.message, ...details].join('\n'))
 	}
 	if (typeof error === 'string' && error) return new Error(error)
 	return new Error(
@@ -60,6 +66,24 @@ function toError(error: unknown, response: Response | undefined): Error {
 			: "Couldn't reach Satellite",
 	)
 }
+
+/**
+ * The fields of the config which can be changed through the api. Anything else is refused
+ */
+const CONFIG_UPDATE_FIELDS = [
+	'protocol',
+	'host',
+	'port',
+	'wsAddress',
+	'installationName',
+	'mdnsEnabled',
+	'detailedUsageEnabled',
+	'bitmapCacheSize',
+	'httpAllowAnyHost',
+	'encryptionRequired',
+	'pinServerKeyOnFirstUse',
+	'pinnedServerFingerprint',
+] as const satisfies ReadonlyArray<keyof ApiConfigDataUpdate>
 
 export const SatelliteRestApi: SatelliteUiApi = {
 	includeApiEnable: false,
@@ -83,7 +107,13 @@ export const SatelliteRestApi: SatelliteUiApi = {
 		return data
 	},
 	saveConfig: async function (newConfig: ApiConfigDataUpdate): Promise<ApiConfigData> {
-		const { data, error, response } = await updateConfig({ client, body: newConfig })
+		// The ui gives the whole config, which includes fields that can't be changed through the api
+		const body: ApiConfigDataUpdate = {}
+		for (const field of CONFIG_UPDATE_FIELDS) {
+			if (newConfig[field] !== undefined) Object.assign(body, { [field]: newConfig[field] })
+		}
+
+		const { data, error, response } = await updateConfig({ client, body })
 		if (error) throw toError(error, response)
 		return data
 	},

@@ -106,7 +106,7 @@ The default rest port is 9999
 - a POST request to `http://Satellite-IP:9999/api/config` with `{"host": "newhostip", "port": 16622}` will connect the satellite to that ip/hostname and port
 - a GET request to `http://Satellite-IP:9999/api/status` will return the connection status as json, including its encryption (see `encryption` in `openapi.yaml`)
 
-The full API is described in `openapi.yaml`.
+The full api is described in [openapi.yaml](./openapi.yaml).
 
 ### Encryption
 
@@ -129,8 +129,9 @@ These are off by default for now, so existing setups keep working.
 
 When Companion adopts a Satellite it found over mDNS, it can set all of this up in one request, such as
 `{"host": "companion.local", "port": 16622, "encryptionRequired": true, "pinnedServerFingerprint": "3F:9A:..."}` to
-`/api/config`. The pin applies to the address sent with it. Older Satellites ignore these fields, and leave them out
-of the response, so Companion can tell whether they were applied. The mDNS announcement includes `publicKey` (the
-Satellite's Curve25519 public key, as hex) in its TXT record, which says it supports encryption, and lets Companion
-approve the key before the Satellite first connects. The supported protocols are agreed when connecting, and are
-listed in `/api/status`.
+`/api/config`. The pin applies to the address sent with it. Fields Satellite doesn't know are refused with a 400, and
+none of the request is saved (v3.10 and earlier ignore them instead, and save the rest), so Companion should only send
+these to a Satellite which supports encryption. The mDNS announcement includes `publicKey` (the Satellite's
+Curve25519 public key, as hex) in its TXT record, which says it supports encryption, and lets Companion approve the key
+before the Satellite first connects. The supported protocols are agreed when connecting, and are listed in
+`/api/status`.

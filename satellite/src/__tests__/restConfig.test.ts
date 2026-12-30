@@ -2,8 +2,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import http from 'http'
 import type { AddressInfo } from 'net'
+import type { FastifyInstance } from 'fastify'
 import Conf from 'conf'
 import { RestServer } from '../rest.js'
 import { updateConfig } from '../apiTypes.js'
@@ -12,7 +12,7 @@ import { satelliteConfigSchema, type SatelliteConfig } from '../config.js'
 describe('REST config routes', () => {
 	let dir: string
 	let appConfig: Conf<SatelliteConfig>
-	let server: http.Server
+	let server: FastifyInstance
 	let baseUrl: string
 
 	beforeEach(async () => {
@@ -23,15 +23,25 @@ describe('REST config routes', () => {
 			cwd: dir,
 		})
 
-		// Only the config routes are exercised, so the other dependencies are never used
-		const rest = new RestServer(dir, appConfig, {} as any, {} as any, {} as any, {} as any)
-		server = http.createServer((rest as any).app.callback())
-		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-		baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+		// The other dependencies are only used by routes these tests don't call
+		const client = { connected: true }
+		const surfaceManager = { scanForSurfaces: () => undefined }
+		const updateChecker = { dismiss: () => undefined }
+		const rest = new RestServer(
+			dir,
+			appConfig,
+			client as any,
+			surfaceManager as any,
+			updateChecker as any,
+			{} as any,
+		)
+		server = rest.createApp()
+		await server.listen({ port: 0, host: '127.0.0.1' })
+		baseUrl = `http://127.0.0.1:${(server.server.address() as AddressInfo).port}`
 	})
 
 	afterEach(async () => {
-		await new Promise((resolve) => server.close(resolve))
+		await server.close()
 		;(appConfig as any)._closeWatcher?.()
 		fs.rmSync(dir, { recursive: true, force: true })
 	})
@@ -75,6 +85,8 @@ describe('REST config routes', () => {
 		})
 
 		expect(res.status).toBe(200)
+		expect(res.headers.get('content-type')).toMatch(/^text\/plain/)
+		expect(await res.text()).toBe('OK')
 		expect(appConfig.get('remotePort')).toBe(12345)
 	})
 
@@ -89,7 +101,57 @@ describe('REST config routes', () => {
 		})
 
 		expect(res.status).toBe(400)
+		// Errors are json, as the spec says, even from the plain text routes
+		expect(res.headers.get('content-type')).toMatch(/^application\/json/)
+		expect(await res.json()).toMatchObject({ statusCode: 400, message: 'Invalid port' })
 		expect(appConfig.get('remotePort')).toBe(16622)
+	})
+
+	it.each(['/api/surfaces/rescan', '/api/update-info/dismiss'])(
+		'accepts an empty json body for %s, which takes no body',
+		async (url) => {
+			const res = await fetch(`${baseUrl}${url}`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+			})
+			expect(res.status).toBe(200)
+		},
+	)
+
+	it.each(['/api/surfaces/rescan', '/api/update-info/dismiss'])(
+		'accepts an empty form body for %s, which takes no body',
+		async (url) => {
+			const res = await fetch(`${baseUrl}${url}`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/x-www-form-urlencoded' },
+				body: '',
+			})
+			expect(res.status).toBe(200)
+		},
+	)
+
+	it('still refuses a body of another type', async () => {
+		const res = await fetch(`${baseUrl}/api/surfaces/rescan`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/x-www-form-urlencoded' },
+			body: 'a=1',
+		})
+		expect(res.status).toBe(415)
+	})
+
+	it('still refuses an empty json body where one is needed', async () => {
+		const res = await fetch(`${baseUrl}/api/config`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+		})
+		expect(res.status).toBe(400)
+	})
+
+	it('still answers the legacy /api/connected', async () => {
+		const res = await fetch(`${baseUrl}/api/connected`)
+
+		expect(res.status).toBe(200)
+		expect(await res.json()).toBe(true)
 	})
 
 	it('saves nothing when the config schema rejects part of an update', () => {
