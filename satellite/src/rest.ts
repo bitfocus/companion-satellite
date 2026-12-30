@@ -1,4 +1,9 @@
-import Fastify, { errorCodes, type FastifyInstance } from 'fastify'
+import Fastify, {
+	errorCodes,
+	type FastifyInstance,
+	type FastifyRequest,
+	type preHandlerAsyncHookHandler,
+} from 'fastify'
 import fastifyStatic from '@fastify/static'
 import { APIServer, ErrorResponseSchema, ValidationError, z } from '@bitfocusas/api'
 import type { CompanionSatelliteClient } from './client/client.js'
@@ -26,6 +31,15 @@ import {
 } from './apiSchemas.js'
 import { createLogger } from './logging.js'
 import { restAccessGuard } from './restGuard.js'
+import { type AuthIdentity, type AuthManager } from './auth.js'
+import {
+	AuthAccountSchema,
+	AuthAccountCreateSchema,
+	AuthAccountUpdateSchema,
+	AuthLoginRequestSchema,
+	AuthLoginResponseSchema,
+	AuthStatusSchema,
+} from './apiSchemas.js'
 
 /** The api is served below this path, which the openapi spec gives as its server url */
 export const API_PATH_PREFIX = '/api'
@@ -35,8 +49,12 @@ export const API_INFO = {
 	description:
 		'This is the public API for the Companion Satellite client.\n\n' +
 		'Requests made by a browser are refused with a 403 status when they come from another website (code CROSS_ORIGIN), ' +
-		'or when Satellite was opened through a hostname which is not one of its own (code HOST_NOT_ALLOWED, see httpAllowAnyHost).',
-	version: '0.2.0',
+		'or when Satellite was opened through a hostname which is not one of its own (code HOST_NOT_ALLOWED, see httpAllowAnyHost).\n\n' +
+		'Once any account has been created, every request needs a bearer token from POST /auth/login, except GET /auth/status and the login itself. ' +
+		'A missing, invalid or expired token is refused with a 401 status. ' +
+		'Changing anything needs an admin account, and is refused for a readonly account with a 403 status (code ADMIN_REQUIRED). ' +
+		'While there are no accounts, no token is needed.',
+	version: '0.3.0',
 } as const
 
 export interface RestServerDeps {
@@ -45,7 +63,11 @@ export interface RestServerDeps {
 	surfaceManager: SurfaceManager
 	updateChecker: UpdateChecker
 	usageStatistics: UsageStatistics
+	auth: AuthManager
 }
+
+/** Who is using the api while it needs no login, as there are no accounts */
+const OPEN_IDENTITY: AuthIdentity = { username: null, role: 'admin' }
 
 const logger = createLogger('RestServer')
 
@@ -54,7 +76,7 @@ const logger = createLogger('RestServer')
  * @param webRoot Directory of the web ui to serve, or null to only serve the api
  */
 export function createRestApp(deps: RestServerDeps, webRoot: string | null): FastifyInstance {
-	const { appConfig, client, surfaceManager, updateChecker, usageStatistics } = deps
+	const { appConfig, client, surfaceManager, updateChecker, usageStatistics, auth } = deps
 
 	const app = Fastify({
 		logger: false,
@@ -91,7 +113,7 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
 		}
 	})
 
-	const api = new APIServer({
+	const api = new APIServer<AuthIdentity>({
 		fastify: app,
 		env: 'production',
 		// The api relies on browsers keeping other websites away from it, which CORS headers would undo
@@ -105,11 +127,19 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
 		apiTitle: API_INFO.title,
 		apiDescription: API_INFO.description,
 		apiVersion: API_INFO.version,
+		// While there are no accounts the api is open, even to a request with an old token
+		apiToken: (token) => {
+			if (!auth.enabled) return { valid: true, context: OPEN_IDENTITY }
+			const identity = auth.validateToken(token)
+			return identity ? { valid: true, context: identity } : { valid: false, error: 'Invalid or expired token' }
+		},
+		anonymousAuth: () => (auth.enabled ? { valid: false } : { valid: true, context: OPEN_IDENTITY }),
 	})
 
 	api.createEndpoint({
 		method: 'GET',
 		url: '/api/status',
+		authenticated: true,
 		response: StatusResponseSchema,
 		config: { summary: 'Get Connection status to Companion', operationId: 'getConnectionStatus' },
 		handler: async () => compileStatus(client),
@@ -118,6 +148,7 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
 	api.createEndpoint({
 		method: 'GET',
 		url: '/api/surfaces',
+		authenticated: true,
 		response: z.array(SurfaceInfoSchema),
 		config: { summary: 'Get Connected surfaces', operationId: 'getConnectedSurfaces' },
 		handler: async () => surfaceManager.getOpenSurfacesInfo(),
@@ -125,10 +156,12 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
 	api.createEndpoint({
 		method: 'POST',
 		url: '/api/surfaces/rescan',
+		authenticated: true,
 		response: z.void(),
 		// The typo is kept, as this is the name of the method in generated clients
 		config: { summary: 'Rescan for connected surfaces', operationId: 'postSurfaceesScan' },
-		handler: async () => {
+		handler: async (request) => {
+			requireAdmin(request)
 			surfaceManager.scanForSurfaces()
 		},
 	})
@@ -136,6 +169,7 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
 	api.createEndpoint({
 		method: 'GET',
 		url: '/api/surfaces/plugins/installed',
+		authenticated: true,
 		response: z.array(SurfacePluginInfoSchema),
 		config: { summary: 'Get installed surface plugins', operationId: 'getSurfacePluginsInstalled' },
 		handler: async () => surfaceManager.getAvailablePluginsInfo(),
@@ -143,6 +177,7 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
 	api.createEndpoint({
 		method: 'GET',
 		url: '/api/surfaces/plugins/enabled',
+		authenticated: true,
 		response: SurfacePluginsEnabledSchema,
 		config: { summary: 'Get enabled status of surface plugins', operationId: 'getSurfacePluginsEnabled' },
 		handler: async () => appConfig.get('surfacePluginsEnabled'),
@@ -150,10 +185,12 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
 	api.createEndpoint({
 		method: 'POST',
 		url: '/api/surfaces/plugins/enabled',
+		authenticated: true,
 		body: SurfacePluginsEnabledSchema,
 		response: SurfacePluginsEnabledSchema,
 		config: { summary: 'Update enabled status of surface plugins', operationId: 'updateSurfacePluginsEnabled' },
 		handler: async (request) => {
+			requireAdmin(request)
 			updateSurfacePluginsEnabledConfig(appConfig, request.body)
 			return appConfig.get('surfacePluginsEnabled')
 		},
@@ -162,6 +199,7 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
 	api.createEndpoint({
 		method: 'GET',
 		url: '/api/config',
+		authenticated: true,
 		response: ConfigDataSchema,
 		config: { summary: 'Get current configuration', operationId: 'getConfig' },
 		handler: async () => compileConfig(appConfig),
@@ -169,6 +207,7 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
 	api.createEndpoint({
 		method: 'POST',
 		url: '/api/config',
+		authenticated: true,
 		body: ConfigDataUpdateSchema,
 		response: ConfigDataSchema,
 		config: {
@@ -177,6 +216,7 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
 			operationId: 'updateConfig',
 		},
 		handler: async (request) => {
+			requireAdmin(request)
 			const update = { ...request.body }
 			if (update.host !== undefined) update.host = sanitizeHost(update.host)
 
@@ -193,6 +233,7 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
 	api.createEndpoint({
 		method: 'GET',
 		url: '/api/trusted-servers',
+		authenticated: true,
 		response: z.array(TrustedServerSchema),
 		config: {
 			summary: 'Get the Companions whose keys are pinned',
@@ -205,6 +246,7 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
 	api.createEndpoint({
 		method: 'GET',
 		url: '/api/update-info',
+		authenticated: true,
 		response: UpdateInfoResponseSchema,
 		config: { summary: 'Get the latest update message', operationId: 'getUpdateInfo' },
 		handler: async () => ({ info: updateChecker.getInfo() }),
@@ -212,9 +254,11 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
 	api.createEndpoint({
 		method: 'POST',
 		url: '/api/update-info/dismiss',
+		authenticated: true,
 		response: z.void(),
 		config: { summary: 'Dismiss the notice for the available update version', operationId: 'dismissUpdateInfo' },
-		handler: async () => {
+		handler: async (request) => {
+			requireAdmin(request)
 			updateChecker.dismiss()
 		},
 	})
@@ -222,6 +266,7 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
 	api.createEndpoint({
 		method: 'GET',
 		url: '/api/usage-statistics',
+		authenticated: true,
 		response: UsageStatisticsSchema,
 		config: {
 			summary: 'Get the detailed usage statistics that are reported when enabled',
@@ -230,9 +275,11 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
 		handler: async () => ({ ...usageStatistics.buildPayload() }),
 	})
 
+	addAuthRoutes(app, api, auth)
+
 	// Routes must be added once the plugins have loaded, for the openapi spec to include them
 	app.after(() => {
-		addLegacyRoutes(app, deps)
+		addLegacyRoutes(app, deps, api)
 
 		// This is added directly, as createEndpoint can't document the 404 response
 		app.route({
@@ -244,8 +291,10 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
 				querystring: z.object({
 					address: z.string().min(1).describe('The address of the trusted server, as listed'),
 				}),
-				response: { 200: z.void(), 400: ErrorResponseSchema, 404: ErrorResponseSchema },
+				response: { 200: z.void(), ...authResponses(), 404: ErrorResponseSchema },
+				security: BEARER_SECURITY,
 			},
+			preHandler: [api.authenticateToken, adminOnly],
 			handler: async (request, reply) => {
 				const { address } = request.query as { address: string }
 				if (!removeTrustedServer(appConfig, address)) {
@@ -269,14 +318,18 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
  * The original routes, which are kept working as they were. Most take and return plain text, and are documented in the
  * readme
  */
-function addLegacyRoutes(app: FastifyInstance, { appConfig, client }: RestServerDeps): void {
+function addLegacyRoutes(
+	app: FastifyInstance,
+	{ appConfig, client }: RestServerDeps,
+	api: APIServer<AuthIdentity>,
+): void {
 	const legacy = {
 		tags: ['Legacy'],
 		description: 'Kept for compatibility. Use /config instead, which can change all of the config at once',
 	}
 	// Only the successful responses are plain text. Errors are json, like the rest of the api
 	const textResponse = <T extends z.ZodType>(schema: T) => ({ content: { 'text/plain': { schema } } })
-	const okResponse = { 200: textResponse(z.literal('OK')), 400: ErrorResponseSchema }
+	const okResponse = { 200: textResponse(z.literal('OK')), ...authResponses() }
 	const badRequest = (message: string) => ({ statusCode: 400, error: 'Bad Request', message })
 
 	app.route({
@@ -287,8 +340,10 @@ function addLegacyRoutes(app: FastifyInstance, { appConfig, client }: RestServer
 			description: 'Kept for compatibility. Use /status instead',
 			summary: 'Get whether this is connected to Companion',
 			operationId: 'getConnected',
-			response: { 200: z.boolean() },
+			response: { 200: z.boolean(), ...authResponses() },
+			security: BEARER_SECURITY,
 		},
+		preHandler: api.authenticateToken,
 		handler: async () => client.connected,
 	})
 
@@ -299,8 +354,10 @@ function addLegacyRoutes(app: FastifyInstance, { appConfig, client }: RestServer
 			...legacy,
 			summary: 'Get the address of the Companion server to connect to',
 			operationId: 'getHost',
-			response: { 200: textResponse(z.string()) },
+			response: { 200: textResponse(z.string()), ...authResponses() },
+			security: BEARER_SECURITY,
 		},
+		preHandler: api.authenticateToken,
 		handler: async (_request, reply) => reply.type('text/plain').send(appConfig.get('remoteIp')),
 	})
 	app.route({
@@ -313,7 +370,9 @@ function addLegacyRoutes(app: FastifyInstance, { appConfig, client }: RestServer
 			consumes: ['application/json', 'text/plain'],
 			body: z.union([z.string(), z.object({ host: z.string() })]),
 			response: okResponse,
+			security: BEARER_SECURITY,
 		},
+		preHandler: [api.authenticateToken, adminOnly],
 		handler: async (request, reply) => {
 			const body = request.body as string | { host: string }
 			const host = typeof body === 'string' ? body : body.host
@@ -331,8 +390,10 @@ function addLegacyRoutes(app: FastifyInstance, { appConfig, client }: RestServer
 			...legacy,
 			summary: 'Get the port number of the Companion server to connect to',
 			operationId: 'getPort',
-			response: { 200: textResponse(z.string()) },
+			response: { 200: textResponse(z.string()), ...authResponses() },
+			security: BEARER_SECURITY,
 		},
+		preHandler: api.authenticateToken,
 		handler: async (_request, reply) => reply.type('text/plain').send(String(appConfig.get('remotePort'))),
 	})
 	app.route({
@@ -345,7 +406,9 @@ function addLegacyRoutes(app: FastifyInstance, { appConfig, client }: RestServer
 			consumes: ['application/json', 'text/plain'],
 			body: z.union([z.string(), z.object({ port: z.union([z.number(), z.string()]) })]),
 			response: okResponse,
+			security: BEARER_SECURITY,
 		},
+		preHandler: [api.authenticateToken, adminOnly],
 		handler: async (request, reply) => {
 			const body = request.body as string | { port: number | string }
 			const port = Number(typeof body === 'string' ? body : body.port)
@@ -355,6 +418,195 @@ function addLegacyRoutes(app: FastifyInstance, { appConfig, client }: RestServer
 			appConfig.set('remotePort', port)
 			return reply.type('text/plain').send('OK')
 		},
+	})
+}
+
+const BEARER_SECURITY = [{ bearerAuth: [] }]
+
+/** The error responses of a route which needs a login */
+function authResponses() {
+	return {
+		400: ErrorResponseSchema,
+		401: ErrorResponseSchema.describe('Unauthorized - Missing, invalid or expired token'),
+		403: ErrorResponseSchema.describe(
+			'Forbidden - Needs an admin account (code ADMIN_REQUIRED), or refused for coming from another website',
+		),
+	}
+}
+
+/** A request which can only be made by an admin */
+class AdminRequiredError extends Error {
+	readonly statusCode = 403
+	readonly code = 'ADMIN_REQUIRED'
+
+	constructor() {
+		super('This needs an admin account')
+	}
+}
+
+function requireAdmin(request: { auth?: AuthIdentity }): void {
+	if (request.auth?.role !== 'admin') throw new AdminRequiredError()
+}
+
+/** preHandler for routes which only an admin may use. Must come after the api's authenticateToken */
+const adminOnly: preHandlerAsyncHookHandler = async (request) => {
+	requireAdmin(request as FastifyRequest & { auth?: AuthIdentity })
+}
+
+function bearerToken(request: FastifyRequest): string | null {
+	const match = /^Bearer (\S+)$/.exec(request.headers.authorization ?? '')
+	return match ? match[1] : null
+}
+
+/**
+ * The routes for logging in and managing accounts
+ */
+function addAuthRoutes(app: FastifyInstance, api: APIServer<AuthIdentity>, auth: AuthManager): void {
+	const tags = ['Auth']
+
+	api.createEndpoint({
+		method: 'GET',
+		url: '/api/auth/status',
+		response: AuthStatusSchema,
+		config: {
+			summary: 'Get whether the api needs a login, and who the token sent with this is for',
+			description: 'This needs no login, and never fails because of the token',
+			operationId: 'getAuthStatus',
+			tags,
+		},
+		handler: async (request) => {
+			const token = bearerToken(request)
+			const identity = auth.enabled && token ? auth.validateToken(token) : null
+			return {
+				authEnabled: auth.enabled,
+				account: identity?.username ? { username: identity.username, role: identity.role } : null,
+			}
+		},
+	})
+
+	api.createEndpoint({
+		method: 'POST',
+		url: '/api/auth/logout',
+		authenticated: true,
+		response: z.void(),
+		config: { summary: 'End the session of the token sent with this', operationId: 'logout', tags },
+		handler: async (request) => {
+			const token = bearerToken(request)
+			if (token) auth.logout(token)
+		},
+	})
+
+	api.createEndpoint({
+		method: 'GET',
+		url: '/api/auth/accounts',
+		authenticated: true,
+		response: z.array(AuthAccountSchema),
+		config: {
+			summary: 'List the accounts',
+			description: 'Needs an admin account',
+			operationId: 'getAuthAccounts',
+			tags,
+		},
+		handler: async (request) => {
+			requireAdmin(request)
+			return auth.listAccounts()
+		},
+	})
+	api.createEndpoint({
+		method: 'POST',
+		url: '/api/auth/accounts',
+		authenticated: true,
+		body: AuthAccountCreateSchema,
+		response: AuthAccountSchema,
+		config: {
+			summary: 'Create an account',
+			description:
+				'Needs an admin account. The first account must be an admin, and the api needs a login as soon as it is created. ' +
+				'Refused with a 409 status if the username is taken',
+			operationId: 'createAuthAccount',
+			tags,
+		},
+		handler: async (request) => {
+			requireAdmin(request)
+			return auth.createAccount(request.body.username, request.body.password, request.body.role)
+		},
+	})
+	api.createEndpoint({
+		method: 'PUT',
+		url: '/api/auth/accounts/:username',
+		authenticated: true,
+		params: z.object({ username: z.string() }),
+		body: AuthAccountUpdateSchema,
+		response: AuthAccountSchema,
+		config: {
+			summary: "Change an account's role or password",
+			description:
+				'Needs an admin account. This ends the sessions of the account. ' +
+				'Refused with a 404 status for an unknown account, and a 409 status for an account from the auth file, or if it would leave no admin',
+			operationId: 'updateAuthAccount',
+			tags,
+		},
+		handler: async (request) => {
+			requireAdmin(request)
+			return auth.updateAccount(request.params.username, request.body)
+		},
+	})
+	api.createEndpoint({
+		method: 'DELETE',
+		url: '/api/auth/accounts/:username',
+		authenticated: true,
+		params: z.object({ username: z.string() }),
+		response: z.void(),
+		config: {
+			summary: 'Delete an account',
+			description:
+				'Needs an admin account. Deleting the last account means the api needs no login. ' +
+				'Refused with a 404 status for an unknown account, and a 409 status for an account from the auth file, or if it would leave no admin',
+			operationId: 'deleteAuthAccount',
+			tags,
+		},
+		handler: async (request) => {
+			requireAdmin(request)
+			auth.deleteAccount(request.params.username)
+		},
+	})
+
+	// This is added directly, as createEndpoint can't document the 401 response of a route without a login
+	app.after(() => {
+		app.route({
+			method: 'POST',
+			url: '/api/auth/login',
+			schema: {
+				summary: 'Log in, to get a token for the other requests',
+				description:
+					'Refused with a 401 status for a wrong username or password. Attempts are rate limited. ' +
+					'Send the token as `Authorization: Bearer <token>`, and use POST /auth/logout when done with it',
+				operationId: 'login',
+				tags,
+				body: AuthLoginRequestSchema,
+				response: {
+					200: AuthLoginResponseSchema,
+					400: ErrorResponseSchema,
+					401: ErrorResponseSchema.describe('Unauthorized - Wrong username or password'),
+					429: ErrorResponseSchema.describe('Too Many Requests'),
+				},
+			},
+			config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
+			handler: async (request, reply) => {
+				const { username, password, ttlSeconds } = request.body as z.infer<typeof AuthLoginRequestSchema>
+				const result = await auth.login(
+					username,
+					password,
+					ttlSeconds !== undefined ? ttlSeconds * 1000 : undefined,
+				)
+				if (!result) {
+					return reply
+						.code(401)
+						.send({ statusCode: 401, error: 'Unauthorized', message: 'Wrong username or password' })
+				}
+				return { ...result, expiresAt: new Date(result.expiresAt).toISOString() }
+			},
+		})
 	})
 }
 
@@ -397,9 +649,10 @@ export class RestServer {
 		surfaceManager: SurfaceManager,
 		updateChecker: UpdateChecker,
 		usageStatistics: UsageStatistics,
+		auth: AuthManager,
 	) {
 		this.#webRoot = webRoot
-		this.#deps = { appConfig, client, surfaceManager, updateChecker, usageStatistics }
+		this.#deps = { appConfig, client, surfaceManager, updateChecker, usageStatistics, auth }
 
 		// Monitor for config changes
 		appConfig.onDidChange('restEnabled', () => this.open())

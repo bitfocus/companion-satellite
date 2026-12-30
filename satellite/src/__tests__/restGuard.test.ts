@@ -7,6 +7,7 @@ import type { AddressInfo } from 'net'
 import type { FastifyInstance } from 'fastify'
 import Conf from 'conf'
 import { RestServer } from '../rest.js'
+import { AuthManager } from '../auth.js'
 import { satelliteConfigSchema, type SatelliteConfig } from '../config.js'
 import { checkRestAccess, isAllowedHostname, type RestAccessRequest } from '../restGuard.js'
 
@@ -131,7 +132,15 @@ describe('RestServer access guard', () => {
 		})
 
 		const surfaceManager = { scanForSurfaces: () => undefined }
-		const rest = new RestServer(dir, appConfig, {} as any, surfaceManager as any, {} as any, {} as any)
+		const rest = new RestServer(
+			dir,
+			appConfig,
+			{} as any,
+			surfaceManager as any,
+			{} as any,
+			{} as any,
+			new AuthManager(appConfig),
+		)
 		server = rest.createApp()
 		await server.listen({ port: 0, host: '127.0.0.1' })
 		port = (server.server.address() as AddressInfo).port

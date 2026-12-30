@@ -261,3 +261,68 @@ export const SurfacePluginsEnabledSchema = z
 	.describe('Whether each surface plugin is enabled, by plugin ID')
 
 export const UsageStatisticsSchema = z.record(z.string(), z.unknown())
+
+const authRoleSchema = z
+	.enum(['admin', 'readonly'])
+	.describe('admin: can change anything. readonly: can only read, so is refused anything else with a 403 status')
+
+const authUsernameSchema = z
+	.string()
+	.regex(/^[A-Za-z0-9._@-]{1,64}$/)
+	.describe('1 to 64 characters, of letters, numbers and any of . _ @ -')
+const authPasswordSchema = z.string().min(8).max(1024).describe('At least 8 characters')
+
+export const AuthAccountSummarySchema = z.object({
+	username: z.string(),
+	role: authRoleSchema,
+})
+
+export const AuthStatusSchema = z.object({
+	authEnabled: z
+		.boolean()
+		.describe(
+			'Whether the api needs a login. It does once any account exists, and needs none while there are none',
+		),
+	account: AuthAccountSummarySchema.nullable().describe(
+		'The account the token sent with this request is for, or null if there was no valid token',
+	),
+})
+
+export const AuthLoginRequestSchema = z.object({
+	username: z.string(),
+	password: z.string(),
+	ttlSeconds: z
+		.number()
+		.int()
+		.min(60)
+		.max(30 * 24 * 60 * 60)
+		.optional()
+		.describe('How long the token should last. Defaults to, and is at most, 30 days'),
+})
+
+export const AuthLoginResponseSchema = z.object({
+	token: z.string().describe('Send this as `Authorization: Bearer <token>`'),
+	expiresAt: z.string().describe('When the token expires, as an ISO 8601 time'),
+	account: AuthAccountSummarySchema,
+})
+
+export const AuthAccountSchema = z.object({
+	username: z.string(),
+	role: authRoleSchema,
+	source: z
+		.enum(['config', 'file'])
+		.describe(
+			'config: can be changed through the api. file: from the auth file Satellite was started with, so can only be changed there',
+		),
+})
+
+export const AuthAccountCreateSchema = z.object({
+	username: authUsernameSchema,
+	password: authPasswordSchema,
+	role: authRoleSchema,
+})
+
+export const AuthAccountUpdateSchema = z.object({
+	role: authRoleSchema.optional(),
+	password: authPasswordSchema.optional(),
+})

@@ -12,6 +12,7 @@ import { stat, readFile, copyFile, lchown } from 'fs/promises'
 import { spawn } from 'child_process'
 import path from 'path'
 import { openHeadlessConfig, type SatelliteConfigInstance } from './config.js'
+import { AuthAccountError, setAdminAccount } from './auth.js'
 import { fileURLToPath } from 'url'
 
 type Override = [key: string, value: string]
@@ -100,10 +101,24 @@ function isInvalidValueError(e: unknown): boolean {
 /**
  * Apply the overrides to the config. This throws if the config can't be opened or written
  */
-function applyOverrides(overrides: Override[]): void {
+async function applyOverrides(overrides: Override[]): Promise<void> {
 	const appConfig = openHeadlessConfig(configFilePath)
 
+	// The admin account is set once both values are known, as they can be in either order
+	let adminUsername = 'admin'
+	let adminPassword: string | undefined
+
 	for (const [key, value] of overrides) {
+		// Never logged, as the password is a secret
+		if (key.toUpperCase() === 'ADMIN_USERNAME') {
+			if (value) adminUsername = value
+			continue
+		}
+		if (key.toUpperCase() === 'ADMIN_PASSWORD') {
+			if (value) adminPassword = value
+			continue
+		}
+
 		try {
 			applyOverride(appConfig, key, value)
 		} catch (e) {
@@ -113,6 +128,17 @@ function applyOverrides(overrides: Override[]): void {
 			console.log(`Unable to apply ${key}=${value}`, e)
 		}
 	}
+
+	if (adminPassword !== undefined) {
+		try {
+			await setAdminAccount(appConfig, adminUsername, adminPassword)
+			console.log(`Set the password of the admin account "${adminUsername}"`)
+		} catch (e) {
+			// An invalid username or password won't become valid by retrying, so the file is still reset
+			if (!(e instanceof AuthAccountError)) throw e
+			console.log(`Unable to set the admin account "${adminUsername}": ${e.message}`)
+		}
+	}
 }
 
 /**
@@ -120,7 +146,7 @@ function applyOverrides(overrides: Override[]): void {
  */
 async function applyOverridesAsConfigOwner(overrides: Override[]): Promise<void> {
 	if (process.getuid?.() !== 0) {
-		applyOverrides(overrides)
+		await applyOverrides(overrides)
 		return
 	}
 
@@ -149,7 +175,7 @@ async function run(): Promise<void> {
 	const overridesToApply = process.env[APPLY_OVERRIDES_ENV]
 	if (overridesToApply !== undefined) {
 		// This is the run as the owner of the config
-		applyOverrides(JSON.parse(overridesToApply) as Override[])
+		await applyOverrides(JSON.parse(overridesToApply) as Override[])
 		return
 	}
 

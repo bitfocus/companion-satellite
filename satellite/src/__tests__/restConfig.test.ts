@@ -6,6 +6,7 @@ import type { AddressInfo } from 'net'
 import type { FastifyInstance } from 'fastify'
 import Conf from 'conf'
 import { RestServer } from '../rest.js'
+import { AuthManager } from '../auth.js'
 import { updateConfig } from '../apiTypes.js'
 import { satelliteConfigSchema, type SatelliteConfig } from '../config.js'
 
@@ -34,6 +35,7 @@ describe('REST config routes', () => {
 			surfaceManager as any,
 			updateChecker as any,
 			{} as any,
+			new AuthManager(appConfig),
 		)
 		server = rest.createApp()
 		await server.listen({ port: 0, host: '127.0.0.1' })

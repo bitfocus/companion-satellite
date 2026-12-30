@@ -48,6 +48,14 @@ export interface TrustedServer {
 	lastConnectedAt: number | null
 }
 
+/** An account which can use the http api, see auth.ts */
+export interface AuthAccountConfig {
+	username: string
+	/** The scrypt hash of the password, see hashPassword */
+	passwordHash: string
+	role: 'admin' | 'readonly'
+}
+
 export interface SatelliteConfig {
 	remoteProtocol: 'tcp' | 'ws'
 	remoteIp: string
@@ -59,6 +67,8 @@ export interface SatelliteConfig {
 	restEnabled: boolean
 	restPort: number
 	restAllowAnyHost: boolean
+	/** The accounts which can use the http api. While there are none (here or in an auth file), it needs no login */
+	authAccounts: AuthAccountConfig[]
 
 	mdnsEnabled: boolean
 
@@ -129,6 +139,21 @@ export const satelliteConfigSchema: Schema<SatelliteConfig> = {
 		description:
 			'Allow the HTTP api to be used through any hostname, rather than only the IP addresses and names of this machine. Leaving this off protects against DNS rebinding',
 		default: false,
+	},
+	authAccounts: {
+		type: 'array',
+		items: {
+			type: 'object',
+			properties: {
+				username: { type: 'string', minLength: 1 },
+				passwordHash: { type: 'string', minLength: 1 },
+				role: { type: 'string', enum: ['admin', 'readonly'] },
+			},
+			required: ['username', 'passwordHash', 'role'],
+		},
+		description:
+			'The accounts which can use the HTTP api, with scrypt password hashes. While there are none, the api needs no login',
+		default: [],
 	},
 	mdnsEnabled: {
 		type: 'boolean',

@@ -22,6 +22,10 @@ import type {
 	TrustedServerSchema,
 	UpdateInfoSchema,
 	UsageStatisticsSchema,
+	AuthAccountSchema,
+	AuthAccountCreateSchema,
+	AuthAccountUpdateSchema,
+	AuthStatusSchema,
 } from './apiSchemas.js'
 
 export type ApiStatusResponse = z.infer<typeof StatusResponseSchema>
@@ -34,11 +38,17 @@ export type ApiSurfacePluginInfo = z.infer<typeof SurfacePluginInfoSchema>
 export type ApiSurfacePluginsEnabled = z.infer<typeof SurfacePluginsEnabledSchema>
 export type ApiUpdateInfo = z.infer<typeof UpdateInfoSchema>
 export type ApiUsageStatisticsPayload = z.infer<typeof UsageStatisticsSchema>
+export type ApiAuthStatus = z.infer<typeof AuthStatusSchema>
+export type ApiAuthAccount = z.infer<typeof AuthAccountSchema>
+export type ApiAuthAccountCreate = z.infer<typeof AuthAccountCreateSchema>
+export type ApiAuthAccountUpdate = z.infer<typeof AuthAccountUpdateSchema>
 
 export type ApiConfigDataUpdateElectron = ApiConfigDataUpdate & Pick<Partial<ApiConfigData>, 'httpEnabled' | 'httpPort'>
 
 export interface SatelliteUiApi {
 	includeApiEnable: boolean
+	/** Whether this ui can need a login. The desktop app's own window never does */
+	includeLogin: boolean
 	getConfig: () => Promise<ApiConfigData>
 	saveConfig: (newConfig: ApiConfigDataUpdate) => Promise<ApiConfigData>
 	getStatus: () => Promise<ApiStatusResponse>
@@ -52,6 +62,11 @@ export interface SatelliteUiApi {
 	getUsageStatistics: () => Promise<ApiUsageStatisticsPayload>
 	trustedServers: () => Promise<ApiTrustedServer[]>
 	removeTrustedServer: (address: string) => Promise<void>
+	getAuthStatus: () => Promise<ApiAuthStatus>
+	authAccounts: () => Promise<ApiAuthAccount[]>
+	createAuthAccount: (account: ApiAuthAccountCreate) => Promise<ApiAuthAccount>
+	updateAuthAccount: (username: string, changes: ApiAuthAccountUpdate) => Promise<ApiAuthAccount>
+	deleteAuthAccount: (username: string) => Promise<void>
 }
 
 /** The Companions whose keys are pinned, most recently used first */

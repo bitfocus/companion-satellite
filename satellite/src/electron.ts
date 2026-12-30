@@ -6,6 +6,7 @@ import electronStore from 'electron-store'
 import { SurfaceManager } from './surface-manager.js'
 import { CompanionSatelliteClient } from './client/client.js'
 import { RestServer } from './rest.js'
+import { AuthManager } from './auth.js'
 import { flushLogger } from './logging.js'
 import {
 	SatelliteConfig,
@@ -31,6 +32,10 @@ import {
 	compileStatus,
 	compileTrustedServers,
 	type ApiTrustedServer,
+	type ApiAuthAccount,
+	type ApiAuthAccountCreate,
+	type ApiAuthAccountUpdate,
+	type ApiAuthStatus,
 	updateConfig,
 	updateSurfacePluginsEnabledConfig,
 } from './apiTypes.js'
@@ -85,7 +90,8 @@ const client = new CompanionSatelliteClient({ debug: true, keyPair: getClientKey
 const surfaceManager = await SurfaceManager.create(client, appConfig.get('surfacePluginsEnabled'), app.isPackaged)
 const updateChecker = new UpdateChecker(appInfo, appConfig)
 const usageStatistics = new UsageStatistics(appInfo, appConfig, client, surfaceManager)
-const server = new RestServer(webRoot, appConfig, client, surfaceManager, updateChecker, usageStatistics)
+const auth = new AuthManager(appConfig)
+const server = new RestServer(webRoot, appConfig, client, surfaceManager, updateChecker, usageStatistics, auth)
 const mdnsAnnouncer = new MdnsAnnouncer(appConfig, client.publicKey)
 
 listenToConnectionConfigChanges(appConfig, tryConnect)
@@ -417,4 +423,24 @@ ipcMain.handle('removeTrustedServer', async (_e, address: string): Promise<void>
 })
 ipcMain.handle('getUsageStatistics', async (): Promise<ApiUsageStatisticsPayload> => {
 	return { ...usageStatistics.buildPayload() }
+})
+
+// The accounts are for the http api. This window never needs a login, so it can always manage them
+ipcMain.handle('getAuthStatus', async (): Promise<ApiAuthStatus> => {
+	return { authEnabled: auth.enabled, account: null }
+})
+ipcMain.handle('authAccounts', async (): Promise<ApiAuthAccount[]> => {
+	return auth.listAccounts()
+})
+ipcMain.handle('createAuthAccount', async (_e, account: ApiAuthAccountCreate): Promise<ApiAuthAccount> => {
+	return auth.createAccount(account.username, account.password, account.role)
+})
+ipcMain.handle(
+	'updateAuthAccount',
+	async (_e, username: string, changes: ApiAuthAccountUpdate): Promise<ApiAuthAccount> => {
+		return auth.updateAccount(username, changes)
+	},
+)
+ipcMain.handle('deleteAuthAccount', async (_e, username: string): Promise<void> => {
+	auth.deleteAccount(username)
 })
