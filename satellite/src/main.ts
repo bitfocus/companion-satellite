@@ -97,7 +97,7 @@ const client = new CompanionSatelliteClient({ debug: true, keyPair: getClientKey
 logger.info(`Satellite key fingerprint: ${client.fingerprint}`)
 const surfaceManager = await SurfaceManager.create(client, appConfig.get('surfacePluginsEnabled'), false)
 const updateChecker = new UpdateChecker(appInfo, appConfig)
-const usageStatistics = new UsageStatistics(appInfo, appConfig, client, surfaceManager)
+const usageStatistics = new UsageStatistics(appInfo, appConfig, client, surfaceManager, auth)
 const server = new RestServer(webRoot, appConfig, client, surfaceManager, updateChecker, usageStatistics, auth)
 const mdnsAnnouncer = new MdnsAnnouncer(appConfig, client.publicKey)
 
