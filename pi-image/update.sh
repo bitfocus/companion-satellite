@@ -14,6 +14,10 @@ fi
 
 # don't prompt before downloading yarn
 export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+# don't nag about npm updates when using npx
+export NPM_CONFIG_UPDATE_NOTIFIER=false
+# only report fnm errors, not "Using Node ..."
+export FNM_LOGLEVEL=error
 
 # imitiate the fnm setup done in .bashrc
 export FNM_DIR=/opt/fnm
@@ -28,7 +32,7 @@ fnm default $(fnm current)
 corepack enable
 
 if [ $(getent group dialout) ]; then
-  adduser -q satellite dialout # for serial based surfaces
+  usermod -a -G dialout satellite # for serial based surfaces
 fi
 
 # ensure some dependencies are installed

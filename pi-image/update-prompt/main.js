@@ -115,7 +115,7 @@ async function chooseOfType(type) {
 }
 
 async function runPrompt() {
-	console.log('Warning: Downgrading to an older version can cause issues with the database not being compatible')
+	console.log('Warning: Downgrading to an older version can cause issues with the saved configuration not being compatible')
 
 	let isOnBeta = true
 	if (currentVersion) {
