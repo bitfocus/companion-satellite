@@ -369,6 +369,10 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 	public get supportsLeds(): boolean {
 		return this._supportsLedsCapability
 	}
+	/** Whether Companion supports the bitmap cache (API v1.16.0+) */
+	public get supportsBitmapCache(): boolean {
+		return this._supportsBitmapCache
+	}
 
 	/**
 	 * The compressed bitmap encoding negotiated with Companion, or `rgb` if none is available.

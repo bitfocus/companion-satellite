@@ -2,6 +2,7 @@ import type { AppInfo } from '../appInfo.js'
 import type { CompanionSatelliteClient } from '../client/client.js'
 import type { SatelliteConfigInstance } from '../config.js'
 import type { SurfaceManager } from '../surface-manager.js'
+import type { AuthManager } from '../auth.js'
 import { createLogger } from '../logging.js'
 import { compileUpdatesApiBody, createUpdatesApiClient, runWithRetry } from './api.js'
 import type { Client } from '../generated/CompanionUpdates/client/index.js'
@@ -20,6 +21,7 @@ export class UsageStatistics {
 	readonly #appConfig: SatelliteConfigInstance
 	readonly #client: CompanionSatelliteClient
 	readonly #surfaceManager: SurfaceManager
+	readonly #auth: AuthManager
 	readonly #apiClient: Client
 
 	#cycleStop: (() => void) | undefined
@@ -29,11 +31,13 @@ export class UsageStatistics {
 		appConfig: SatelliteConfigInstance,
 		client: CompanionSatelliteClient,
 		surfaceManager: SurfaceManager,
+		auth: AuthManager,
 	) {
 		this.#appInfo = appInfo
 		this.#appConfig = appConfig
 		this.#client = client
 		this.#surfaceManager = surfaceManager
+		this.#auth = auth
 		this.#apiClient = createUpdatesApiClient(appInfo)
 
 		this.#appConfig.onDidChange('detailedUsageEnabled', () => this.startStop())
@@ -44,6 +48,12 @@ export class UsageStatistics {
 	 */
 	buildPayload(): UsageStatisticsPayload {
 		const enabledPlugins = this.#appConfig.get('surfacePluginsEnabled') ?? {}
+
+		const authAccounts = { admin: 0, readonly: 0 }
+		// Includes accounts from an auth file, which aren't in the config
+		for (const account of this.#auth.listAccounts()) {
+			authAccounts[account.role]++
+		}
 
 		const surfaceCounts = new Map<string, number>()
 		for (const surface of this.#surfaceManager.getOpenSurfacesInfo()) {
@@ -71,6 +81,17 @@ export class UsageStatistics {
 
 				restEnabled: !!this.#appConfig.get('restEnabled'),
 				mdnsEnabled: !!this.#appConfig.get('mdnsEnabled'),
+
+				encryptionState: this.#client.encryptionState,
+				encryptionRequired: !!this.#appConfig.get('encryptionRequired'),
+				pinServerKeyOnFirstUse: !!this.#appConfig.get('pinServerKeyOnFirstUse'),
+				trustedServerCount: Object.keys(this.#appConfig.get('trustedServers') ?? {}).length,
+
+				authAccounts,
+				restAllowAnyHost: !!this.#appConfig.get('restAllowAnyHost'),
+
+				bitmapCacheSize: this.#appConfig.get('bitmapCacheSize'),
+				bitmapCacheActive: this.#client.supportsBitmapCache,
 			},
 		}
 	}
