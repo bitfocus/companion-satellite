@@ -6,6 +6,7 @@ import electronStore from 'electron-store'
 import { SurfaceManager } from './surface-manager.js'
 import { CompanionSatelliteClient } from './client/client.js'
 import { RestServer } from './rest.js'
+import { AuthManager } from './auth.js'
 import { flushLogger } from './logging.js'
 import {
 	SatelliteConfig,
@@ -85,7 +86,8 @@ const client = new CompanionSatelliteClient({ debug: true, keyPair: getClientKey
 const surfaceManager = await SurfaceManager.create(client, appConfig.get('surfacePluginsEnabled'), app.isPackaged)
 const updateChecker = new UpdateChecker(appInfo, appConfig)
 const usageStatistics = new UsageStatistics(appInfo, appConfig, client, surfaceManager)
-const server = new RestServer(webRoot, appConfig, client, surfaceManager, updateChecker, usageStatistics)
+const auth = new AuthManager(appConfig)
+const server = new RestServer(webRoot, appConfig, client, surfaceManager, updateChecker, usageStatistics, auth)
 const mdnsAnnouncer = new MdnsAnnouncer(appConfig, client.publicKey)
 
 listenToConnectionConfigChanges(appConfig, tryConnect)

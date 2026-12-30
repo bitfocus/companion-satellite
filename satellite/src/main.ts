@@ -21,19 +21,57 @@ import debounceFn from 'debounce-fn'
 import { getAppInfo } from './appInfo.js'
 import { UpdateChecker } from './usage/updateChecker.js'
 import { UsageStatistics } from './usage/usageStatistics.js'
+import { AuthManager, loadAuthFile } from './auth.js'
+import { parseArgs } from 'util'
 
-const rawConfigPath = process.argv[2]
-if (!rawConfigPath) {
-	console.log(`
+const usage = `
 	Usage
-	  $ companion-satellite <configuration-path>
+	  $ companion-satellite <configuration-path> [--auth-file <path>]
+
+	Options
+	  --auth-file  A json file of accounts for the http api, which can't be changed from the ui.
+	               Can also be given as the SATELLITE_AUTH_FILE environment variable
 
 	Examples
 	  $ companion-satellite config.json
-	  $ companion-satellite /home/satellite/.config/companion-satellite.json
-`)
+	  $ companion-satellite /home/satellite/.config/companion-satellite.json --auth-file /etc/satellite-auth.json
+`
+
+let args: ReturnType<typeof parseCliArgs>
+function parseCliArgs() {
+	return parseArgs({
+		allowPositionals: true,
+		options: { 'auth-file': { type: 'string' } },
+	})
+}
+try {
+	args = parseCliArgs()
+} catch (e) {
+	console.log(`${e instanceof Error ? e.message : e}\n${usage}`)
+	process.exit(1)
+}
+
+const rawConfigPath = args.positionals[0]
+if (!rawConfigPath) {
+	console.log(usage)
 
 	process.exit(1)
+}
+
+const authFilePath = args.values['auth-file'] || process.env.SATELLITE_AUTH_FILE || undefined
+let authFileAccounts: Awaited<ReturnType<typeof loadAuthFile>>['accounts'] = []
+if (authFilePath) {
+	try {
+		const authFile = await loadAuthFile(authFilePath)
+		authFileAccounts = authFile.accounts
+		for (const warning of authFile.warnings) logger.warn(warning)
+		logger.info(`Loaded ${authFileAccounts.length} account(s) from auth file: ${authFilePath}`)
+	} catch (e) {
+		// Starting without the accounts could leave the api open, so don't start at all
+		logger.error(e instanceof Error ? e.message : String(e))
+		await flushLogger()
+		process.exit(1)
+	}
 }
 
 const appConfig = openHeadlessConfig(rawConfigPath)
@@ -50,7 +88,8 @@ logger.info(`Satellite key fingerprint: ${client.fingerprint}`)
 const surfaceManager = await SurfaceManager.create(client, appConfig.get('surfacePluginsEnabled'), false)
 const updateChecker = new UpdateChecker(appInfo, appConfig)
 const usageStatistics = new UsageStatistics(appInfo, appConfig, client, surfaceManager)
-const server = new RestServer(webRoot, appConfig, client, surfaceManager, updateChecker, usageStatistics)
+const auth = new AuthManager(appConfig, authFileAccounts)
+const server = new RestServer(webRoot, appConfig, client, surfaceManager, updateChecker, usageStatistics, auth)
 const mdnsAnnouncer = new MdnsAnnouncer(appConfig, client.publicKey)
 
 const clientLogger = createLogger('SatelliteClient')

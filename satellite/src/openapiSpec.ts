@@ -20,10 +20,22 @@ export async function generateOpenApiSpec(): Promise<Record<string, any>> {
 			paths[routePath.slice(API_PATH_PREFIX.length)] = route
 		}
 		spec.paths = paths
+
+		// Routes which need a login don't while there are no accounts, so the token is documented as optional
+		for (const route of Object.values<Record<string, any>>(paths as Record<string, Record<string, any>>)) {
+			for (const operation of Object.values<any>(route)) {
+				if (Array.isArray(operation?.security) && operation.security.length > 0) operation.security.push({})
+			}
+		}
 		spec.servers = [{ url: API_PATH_PREFIX }]
 
-		// None of the api uses the bearer auth which the library always declares
-		delete spec.components?.securitySchemes
+		// The tokens are random, not the JWTs the library describes
+		const bearerAuth = spec.components?.securitySchemes?.bearerAuth
+		if (bearerAuth) {
+			delete bearerAuth.bearerFormat
+			bearerAuth.description = 'A token from POST /auth/login'
+		}
+
 		if (spec.components?.schemas && Object.keys(spec.components.schemas).length === 0)
 			delete spec.components.schemas
 		if (spec.components && Object.keys(spec.components).length === 0) delete spec.components
