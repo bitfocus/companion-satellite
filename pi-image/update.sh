@@ -40,6 +40,9 @@ ensure_installed() {
 }
 ensure_installed "wget unattended-upgrades"
 
+# clear out leftovers from a previous failed update, which can fill a tmpfs /tmp
+rm -R -f /tmp/satellite-update /tmp/satellite-update.tar.gz
+
 # Run interactive version picker
 yarn --cwd "pi-image/update-prompt" install >/dev/null
 node "pi-image/update-prompt/main.js" $1 $2
@@ -57,7 +60,6 @@ if [ -n "$SELECTED_URL" ]; then
 
 	# download it. Only the compressed download goes in /tmp (often a small RAM-backed tmpfs);
 	# it is extracted directly into place, to avoid writing everything to the sd card twice
-	rm -R -f /tmp/satellite-update /tmp/satellite-update.tar.gz
 	wget "$SELECTED_URL" -O /tmp/satellite-update.tar.gz -q  --show-progress
 
 	# extract download
