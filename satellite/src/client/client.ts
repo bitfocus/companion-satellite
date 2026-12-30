@@ -213,6 +213,9 @@ export interface SatelliteSecurityError {
  * - `handshake`: exchanging Noise handshake messages
  * - `encrypted`: the handshake is complete
  */
+/** The commands handled before Satellite has chosen plaintext or finished the encryption handshake */
+const NEGOTIATION_COMMANDS: ReadonlySet<string> = new Set(['PING', 'PONG', 'BEGIN', 'CAPS', 'ENCRYPT-START'])
+
 type ConnectionEncryptionStep = 'pending' | 'plaintext' | 'starting' | 'handshake' | 'encrypted'
 
 export type CompanionSatelliteClientEvents = {
@@ -650,6 +653,15 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		return this._encryptionStep !== 'starting' && this._encryptionStep !== 'handshake'
 	}
 
+	/**
+	 * Whether surface traffic can flow. Until Satellite has chosen plaintext or finished the encryption handshake (which
+	 * verifies Companion's key), only negotiation and liveness messages are allowed, so that nothing such as a PIN is sent
+	 * in the clear and nothing from an unverified peer reaches a surface
+	 */
+	private get negotiationComplete(): boolean {
+		return this._encryptionStep === 'plaintext' || this._encryptionStep === 'encrypted'
+	}
+
 	private sendPing(): void {
 		if (this._connected && this.socket && this.canSendLines) {
 			if (this._pingUnackedCount > PING_UNACKED_LIMIT && this._lastReceivedAt <= Date.now() - PING_IDLE_TIMEOUT) {
@@ -937,7 +949,13 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		const { command: cmd, body } = splitSatelliteCommand(line)
 		const params = parseLineParameters(body)
 
-		switch (cmd.toUpperCase()) {
+		const upperCmd = cmd.toUpperCase()
+		if (!this.negotiationComplete && !NEGOTIATION_COMMANDS.has(upperCmd)) {
+			this.emit('log', `Ignoring ${upperCmd} before the connection is set up`)
+			return
+		}
+
+		switch (upperCmd) {
 			case 'PING':
 				this.writeLine(`PONG ${body}\n`)
 				break
@@ -1841,6 +1859,8 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		deviceId: string | null,
 		args: SatelliteMessageArgs,
 	): void {
+		if (!this.negotiationComplete) return
+
 		let message: string
 		try {
 			message = formatSatelliteMessage(messageName, status, deviceId, args)

@@ -409,6 +409,25 @@ describe('CompanionSatelliteClient encryption', () => {
 		vi.advanceTimersByTime(500)
 		expect(write).toHaveBeenCalledTimes(1)
 	})
+
+	it('does not exchange surface traffic before CAPS decides whether to encrypt', async () => {
+		const { client, sockets } = createClient()
+		client.setSecurityOptions({ requireEncryption: true })
+		await client.connect(TCP)
+		const companion = sockets[0]
+		const draws = vi.fn()
+		client.on('draw', draws)
+
+		// BEGIN, but CAPS is held back
+		companion.connect(false)
+		companion.sendPlaintext(`${BEGIN}\n`)
+
+		client.pincodeKey('dev1', 4)
+		companion.sendPlaintext('KEY-STATE DEVICEID=dev1 KEY=1 COLOR=#ff0000\n')
+
+		expect(companion.plaintextLines).toEqual([])
+		expect(draws).not.toHaveBeenCalled()
+	})
 })
 
 describe('CompanionSatelliteClient CLIENT-INFO', () => {
