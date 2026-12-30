@@ -5,7 +5,7 @@ import serve from 'koa-static'
 import http from 'http'
 import type { CompanionSatelliteClient } from './client/client.js'
 import type { SurfaceManager } from './surface-manager.js'
-import type { SatelliteConfigInstance } from './config.js'
+import { removeTrustedServer, type SatelliteConfigInstance } from './config.js'
 import type { UpdateChecker } from './usage/updateChecker.js'
 import type { UsageStatistics } from './usage/usageStatistics.js'
 import {
@@ -17,12 +17,14 @@ import {
 	ApiSurfacePluginsEnabled,
 	compileConfig,
 	compileStatus,
+	compileTrustedServers,
 	updateConfig,
 	updateSurfacePluginsEnabledConfig,
 } from './apiTypes.js'
 import { createLogger } from './logging.js'
 import { restAccessGuard } from './restGuard.js'
 import type { JsonValue } from 'type-fest'
+import { normaliseSatelliteKeyFingerprint } from '@companion-app/satellite-protocol/encryption'
 
 export class RestServer {
 	readonly #logger = createLogger('RestServer')
@@ -211,6 +213,31 @@ export class RestServer {
 					}
 				}
 
+				for (const key of ['encryptionRequired', 'pinServerKeyOnFirstUse'] as const) {
+					const value = body[key]
+					if (value !== undefined) {
+						if (typeof value === 'boolean') {
+							partialConfig[key] = value
+						} else {
+							return reject(`Invalid ${key}`)
+						}
+					}
+				}
+
+				const pinnedServerFingerprint = body.pinnedServerFingerprint
+				if (pinnedServerFingerprint !== undefined) {
+					if (pinnedServerFingerprint === null || pinnedServerFingerprint === '') {
+						partialConfig.pinnedServerFingerprint = null
+					} else {
+						const normalised =
+							typeof pinnedServerFingerprint === 'string'
+								? normaliseSatelliteKeyFingerprint(pinnedServerFingerprint)
+								: null
+						if (!normalised) return reject('Invalid pinnedServerFingerprint')
+						partialConfig.pinnedServerFingerprint = normalised
+					}
+				}
+
 				// Ensure some fields cannot be changed
 				const tmpPartialConfig: ApiConfigDataUpdateElectron = partialConfig
 				delete tmpPartialConfig.httpEnabled
@@ -224,6 +251,24 @@ export class RestServer {
 				}
 				ctx.body = compileConfig(this.appConfig)
 			}
+		})
+
+		this.router.get('/api/trusted-servers', async (ctx) => {
+			ctx.body = compileTrustedServers(this.appConfig)
+		})
+		this.router.delete('/api/trusted-servers', async (ctx) => {
+			const address = ctx.query.address
+			if (typeof address !== 'string' || !address) {
+				ctx.status = 400
+				ctx.body = 'Missing address'
+				return
+			}
+			if (!removeTrustedServer(this.appConfig, address)) {
+				ctx.status = 404
+				ctx.body = 'Unknown address'
+				return
+			}
+			ctx.body = 'OK'
 		})
 
 		this.router.get('/api/update-info', async (ctx) => {

@@ -1,4 +1,4 @@
-import { CompanionSatelliteClient, DeviceRegisterProps } from './client/client.js'
+import { CompanionSatelliteClient, DeviceRegisterProps, type SatelliteSecurityErrorCode } from './client/client.js'
 import { usb } from 'usb'
 import * as HID from 'node-hid'
 import { Complete, wrapAsync } from './lib.js'
@@ -19,6 +19,15 @@ import { ChildHandler, type ChildHandlerDependencies } from './surface-thread/ch
 import { RespawnMonitor } from 'thread-tools'
 import { getNodeJsPath, getSurfaceEntrypointPath, getChildNodePath } from './node-path.js'
 import { IpcDrawProps, type CheckDeviceInfo } from './surface-thread/ipc-types.js'
+
+/** Short enough to fit on the status card of a surface */
+const SECURITY_ERROR_STATUS: Record<SatelliteSecurityErrorCode, string> = {
+	'server-key-mismatch': 'Companion key changed',
+	'no-common-protocol': 'Encryption unsupported',
+	'encryption-unavailable': 'Encryption unavailable',
+	'handshake-failed': 'Encryption failed',
+	rejected: 'Rejected by Companion',
+}
 
 // Force into hidraw mode
 HID.setDriverType('hidraw')
@@ -276,7 +285,12 @@ export class SurfaceManager {
 		client.on('connected', () => {
 			this.#logger.info('connected')
 
-			this.#showStatusCard('Connected', false)
+			if (client.approved === false) {
+				// Companion refuses the surfaces until this satellite is approved, and then makes it reconnect
+				this.#showStatusCard('Awaiting approval', true)
+			} else {
+				this.#showStatusCard('Connected', false)
+			}
 
 			// A module reads host capabilities once at init() time, so any change requires restarting
 			// all modules so they re-init (and re-evaluate whether to declare e.g. `leds`).
@@ -304,7 +318,13 @@ export class SurfaceManager {
 		client.on('disconnected', () => {
 			this.#logger.info('disconnected')
 
-			this.#showStatusCard('Connecting', true)
+			// A security error keeps happening until the settings change, so show that rather than 'Connecting'
+			const securityError = client.securityError
+			if (securityError) {
+				this.#showStatusCard(SECURITY_ERROR_STATUS[securityError.code], false)
+			} else {
+				this.#showStatusCard('Connecting', true)
+			}
 		})
 		client.on('connecting', () => {
 			this.#showStatusCard('Connecting', true)

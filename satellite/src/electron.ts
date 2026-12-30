@@ -10,9 +10,13 @@ import { flushLogger } from './logging.js'
 import {
 	SatelliteConfig,
 	ensureFieldsPopulated,
-	getConnectionDetailsFromConfig,
+	connectFromConfig,
+	getClientKeyPair,
 	listenToConnectionConfigChanges,
 	listenToBitmapCacheConfigChanges,
+	listenToClientInfoConfigChanges,
+	listenToSecurityConfigChanges,
+	removeTrustedServer,
 } from './config.js'
 import {
 	ApiConfigData,
@@ -25,6 +29,8 @@ import {
 	ApiUsageStatisticsPayload,
 	compileConfig,
 	compileStatus,
+	compileTrustedServers,
+	type ApiTrustedServer,
 	updateConfig,
 	updateSurfacePluginsEnabledConfig,
 } from './apiTypes.js'
@@ -51,6 +57,8 @@ if (!lock) {
 const appConfig = new electronStore<SatelliteConfig>({
 	// schema: satelliteConfigSchema,
 	// migrations: satelliteConfigMigrations,
+	// The file holds this installation's private key
+	configFileMode: 0o600,
 })
 setMaxListeners(0, appConfig.events)
 ensureFieldsPopulated(appConfig, {
@@ -73,15 +81,17 @@ const webRoot = fileURLToPath(new URL(app.isPackaged ? '../../webui' : '../../we
 
 const appInfo = getAppInfo(true)
 
-const client = new CompanionSatelliteClient({ debug: true })
+const client = new CompanionSatelliteClient({ debug: true, keyPair: getClientKeyPair(appConfig) })
 const surfaceManager = await SurfaceManager.create(client, appConfig.get('surfacePluginsEnabled'), app.isPackaged)
 const updateChecker = new UpdateChecker(appInfo, appConfig)
 const usageStatistics = new UsageStatistics(appInfo, appConfig, client, surfaceManager)
 const server = new RestServer(webRoot, appConfig, client, surfaceManager, updateChecker, usageStatistics)
-const mdnsAnnouncer = new MdnsAnnouncer(appConfig)
+const mdnsAnnouncer = new MdnsAnnouncer(appConfig, client.publicKey)
 
 listenToConnectionConfigChanges(appConfig, tryConnect)
+listenToSecurityConfigChanges(appConfig, client)
 listenToBitmapCacheConfigChanges(appConfig, client)
+listenToClientInfoConfigChanges(appConfig, client, appInfo)
 appConfig.onDidChange(
 	'surfacePluginsEnabled',
 	debounceFn(() => surfaceManager.updatePluginsEnabled(appConfig.get('surfacePluginsEnabled')), {
@@ -95,7 +105,7 @@ client.on('log', (l) => console.log(l))
 client.on('error', (e) => console.error(e))
 
 function tryConnect() {
-	client.connect(getConnectionDetailsFromConfig(appConfig)).catch((e) => {
+	connectFromConfig(appConfig, client).catch((e) => {
 		console.log('Failed to update connection: ', e)
 	})
 }
@@ -398,6 +408,12 @@ ipcMain.handle('getUpdateInfo', async (): Promise<ApiUpdateInfo | null> => {
 })
 ipcMain.handle('dismissUpdateInfo', async (): Promise<void> => {
 	updateChecker.dismiss()
+})
+ipcMain.handle('trustedServers', async (): Promise<ApiTrustedServer[]> => {
+	return compileTrustedServers(appConfig)
+})
+ipcMain.handle('removeTrustedServer', async (_e, address: string): Promise<void> => {
+	removeTrustedServer(appConfig, address)
 })
 ipcMain.handle('getUsageStatistics', async (): Promise<ApiUsageStatisticsPayload> => {
 	return { ...usageStatistics.buildPayload() }

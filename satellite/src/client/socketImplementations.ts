@@ -1,5 +1,5 @@
 import { Socket } from 'net'
-import { WebSocket } from 'ws'
+import { WebSocket, type RawData } from 'ws'
 
 export interface ICompanionSatelliteClientEvents {
 	error: [Error]
@@ -11,12 +11,17 @@ export interface ICompanionSatelliteClientEvents {
 export interface ICompanionSatelliteClientOptions {
 	onError: (error: Error) => void
 	onClose: () => void
-	onData: (data: string) => void
+	/**
+	 * Data received. Over TCP this is part of the byte stream. Over WebSocket it is one whole message, and `isBinary`
+	 * says whether it was a binary frame
+	 */
+	onData: (data: Buffer, isBinary: boolean) => void
 	onConnect: () => void
 }
 
 export interface ICompanionSatelliteClient {
-	write(data: string): void
+	/** Send data. Over WebSocket, a string is sent as a text frame and bytes as a binary frame */
+	write(data: string | Uint8Array): void
 	end(): void
 	destroy(): void
 }
@@ -40,13 +45,13 @@ export class CompanionSatelliteTcpClient implements ICompanionSatelliteClient {
 
 		this.#socket.on('error', (err) => options.onError(err))
 		this.#socket.on('close', () => options.onClose())
-		this.#socket.on('data', (data) => options.onData(data.toString()))
+		this.#socket.on('data', (data) => options.onData(data, true))
 		this.#socket.on('connect', () => options.onConnect())
 
 		this.#socket.connect(details.port, details.host)
 	}
 
-	write(data: string): void {
+	write(data: string | Uint8Array): void {
 		this.#socket.write(data)
 	}
 	end(): void {
@@ -67,13 +72,12 @@ export class CompanionSatelliteWsClient implements ICompanionSatelliteClient {
 
 		this.#socket.on('error', (err) => options.onError(err))
 		this.#socket.on('close', () => options.onClose())
-		// eslint-disable-next-line @typescript-eslint/no-base-to-string
-		this.#socket.on('message', (data) => options.onData(data.toString()))
+		this.#socket.on('message', (data, isBinary) => options.onData(toBuffer(data), isBinary))
 		this.#socket.on('open', () => options.onConnect())
 	}
 
-	write(data: string): void {
-		this.#socket.send(data)
+	write(data: string | Uint8Array): void {
+		this.#socket.send(data, { binary: typeof data !== 'string' })
 	}
 	end(): void {
 		this.#socket.close()
@@ -82,6 +86,12 @@ export class CompanionSatelliteWsClient implements ICompanionSatelliteClient {
 		// close() would wait up to 30s for the other end to reply, which it won't when the connection has gone
 		this.#socket.terminate()
 	}
+}
+
+function toBuffer(data: RawData): Buffer {
+	if (Buffer.isBuffer(data)) return data
+	if (Array.isArray(data)) return Buffer.concat(data)
+	return Buffer.from(data)
 }
 
 export function formatConnectionUrl(details: SomeConnectionDetails): string {

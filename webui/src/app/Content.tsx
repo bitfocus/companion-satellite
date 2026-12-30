@@ -5,13 +5,15 @@ import { ConnectionTab } from './ConnectionTab'
 import { ConnectedSurfacesTab } from './ConnectedSurfacesTab'
 import { SurfacePluginsTab } from './SurfacePluginsTab'
 import { AboutTab } from './AboutTab'
+import { SecurityTab } from './SecurityTab'
+import { SettingsTab } from './SettingsTab'
 import { UpdateNotice } from './UpdateNotice'
 import { MyErrorBoundary } from '@/Util/ErrorBoundary'
 import { JSX, useEffect, useState } from 'react'
 
 const queryClient = new QueryClient()
 
-const TABS = ['connection', 'connected-surfaces', 'surface-plugins', 'about']
+const TABS = ['connection', 'connected-surfaces', 'surface-plugins', 'security', 'settings', 'about']
 const DEFAULT_TAB = 'connection'
 
 function getTabFromHash(): string {
@@ -49,10 +51,16 @@ export function AppContent({ hasPageHeader }: { hasPageHeader: boolean }): JSX.E
 							Connection
 						</TabsTrigger>
 						<TabsTrigger className="w-full sm:w-auto sm:flex-auto" value="connected-surfaces">
-							Connected Surfaces
+							Surfaces
 						</TabsTrigger>
 						<TabsTrigger className="w-full sm:w-auto sm:flex-auto" value="surface-plugins">
-							Surface Plugins
+							Plugins
+						</TabsTrigger>
+						<TabsTrigger className="w-full sm:w-auto sm:flex-auto" value="security">
+							Security
+						</TabsTrigger>
+						<TabsTrigger className="w-full sm:w-auto sm:flex-auto" value="settings">
+							Settings
 						</TabsTrigger>
 						<TabsTrigger className="w-full sm:w-auto sm:flex-auto" value="about">
 							About
@@ -68,6 +76,14 @@ export function AppContent({ hasPageHeader }: { hasPageHeader: boolean }): JSX.E
 					</TabsContent>
 					<TabsContent value="surface-plugins">
 						<SurfacePluginsTab />
+					</TabsContent>
+					<TabsContent value="security">
+						<SecurityTab />
+					</TabsContent>
+					<TabsContent value="settings">
+						<MyErrorBoundary>
+							<SettingsTab />
+						</MyErrorBoundary>
 					</TabsContent>
 					<TabsContent value="about">
 						<MyErrorBoundary>

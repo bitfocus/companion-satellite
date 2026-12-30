@@ -1,8 +1,20 @@
 import type { CompanionSatelliteClient } from './client/client.js'
-import type { SatelliteConfig, SatelliteConfigInstance } from './config.js'
+import {
+	getConnectionDetailsFromConfig,
+	getPinnedServerFingerprint,
+	withPinnedServerFingerprint,
+	type SatelliteConfig,
+	type SatelliteConfigInstance,
+} from './config.js'
+import {
+	normaliseSatelliteKeyFingerprint,
+	SATELLITE_NOISE_PROTOCOLS,
+} from '@companion-app/satellite-protocol/encryption'
 import type * as SatelliteApi from './generated/SatelliteApi/index.js'
 
 export type ApiStatusResponse = SatelliteApi.StatusResponse
+export type ApiEncryptionStatus = SatelliteApi.EncryptionStatus
+export type ApiTrustedServer = SatelliteApi.TrustedServer
 export type ApiConfigData = SatelliteApi.ConfigData
 export type ApiConfigDataUpdate = SatelliteApi.ConfigDataUpdate
 export type ApiSurfaceInfo = SatelliteApi.SurfaceInfo
@@ -26,6 +38,15 @@ export interface SatelliteUiApi {
 	getUpdateInfo: () => Promise<ApiUpdateInfo | null>
 	dismissUpdateInfo: () => Promise<void>
 	getUsageStatistics: () => Promise<ApiUsageStatisticsPayload>
+	trustedServers: () => Promise<ApiTrustedServer[]>
+	removeTrustedServer: (address: string) => Promise<void>
+}
+
+/** The Companions whose keys are pinned, most recently used first */
+export function compileTrustedServers(appConfig: SatelliteConfigInstance): ApiTrustedServer[] {
+	return Object.entries(appConfig.get('trustedServers') ?? {})
+		.map(([address, server]) => ({ address, ...server }))
+		.sort((a, b) => (b.lastConnectedAt ?? b.addedAt) - (a.lastConnectedAt ?? a.addedAt))
 }
 
 export function compileStatus(client: CompanionSatelliteClient): ApiStatusResponse {
@@ -34,6 +55,17 @@ export function compileStatus(client: CompanionSatelliteClient): ApiStatusRespon
 		companionVersion: client.companionVersion,
 		companionApiVersion: client.companionApiVersion,
 		companionUnsupportedApi: client.companionUnsupported,
+		encryption: {
+			protocols: [...SATELLITE_NOISE_PROTOCOLS],
+			clientPublicKey: client.publicKey.toString('hex'),
+			clientFingerprint: client.fingerprint,
+			state: client.encryptionState,
+			serverEncryptionOptions: client.serverEncryptionOptions ? [...client.serverEncryptionOptions] : null,
+			serverFingerprint: client.serverFingerprint,
+			pinnedServerFingerprint: client.securityOptions.pinnedFingerprint,
+			approved: client.approved,
+			error: client.securityError ? { ...client.securityError } : null,
+		},
 	}
 }
 
@@ -54,6 +86,10 @@ export function compileConfig(appConfig: SatelliteConfigInstance): ApiConfigData
 
 		detailedUsageEnabled: appConfig.get('detailedUsageEnabled'),
 		bitmapCacheSize: appConfig.get('bitmapCacheSize'),
+
+		encryptionRequired: !!appConfig.get('encryptionRequired'),
+		pinServerKeyOnFirstUse: !!appConfig.get('pinServerKeyOnFirstUse'),
+		pinnedServerFingerprint: getPinnedServerFingerprint(appConfig, getConnectionDetailsFromConfig(appConfig)),
 	}
 }
 
@@ -77,6 +113,27 @@ export function updateConfig(appConfig: SatelliteConfigInstance, newConfig: ApiC
 
 	if (newConfig.detailedUsageEnabled !== undefined) changes.detailedUsageEnabled = newConfig.detailedUsageEnabled
 	if (newConfig.bitmapCacheSize !== undefined) changes.bitmapCacheSize = newConfig.bitmapCacheSize
+
+	if (newConfig.encryptionRequired !== undefined) changes.encryptionRequired = newConfig.encryptionRequired
+	if (newConfig.pinServerKeyOnFirstUse !== undefined)
+		changes.pinServerKeyOnFirstUse = newConfig.pinServerKeyOnFirstUse
+	if (newConfig.pinnedServerFingerprint !== undefined) {
+		const fingerprint = newConfig.pinnedServerFingerprint
+			? normaliseSatelliteKeyFingerprint(newConfig.pinnedServerFingerprint)
+			: null
+		if (newConfig.pinnedServerFingerprint && !fingerprint) throw new Error('Invalid pinnedServerFingerprint')
+
+		// The pin belongs to the address being saved alongside it, if there is one
+		const details = getConnectionDetailsFromConfig({
+			get: <K extends keyof SatelliteConfig>(key: K): SatelliteConfig[K] => changes[key] ?? appConfig.get(key),
+		} as SatelliteConfigInstance)
+		changes.trustedServers = withPinnedServerFingerprint(
+			appConfig.get('trustedServers'),
+			details,
+			fingerprint,
+			'manual',
+		)
+	}
 
 	// A single set validates and writes everything at once
 	if (Object.keys(changes).length > 0) appConfig.set(changes)

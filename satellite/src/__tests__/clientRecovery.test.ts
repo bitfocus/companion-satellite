@@ -18,7 +18,7 @@ class FakeSocket implements ICompanionSatelliteClient {
 	}
 
 	receive(line: string): void {
-		this.options.onData(`${line}\n`)
+		this.options.onData(Buffer.from(`${line}\n`), false)
 	}
 
 	close(): void {

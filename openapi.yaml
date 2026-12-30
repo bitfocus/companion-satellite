@@ -160,6 +160,47 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /trusted-servers:
+    get:
+      summary: Get the Companions whose keys are pinned
+      operationId: getTrustedServers
+      responses:
+        '200':
+          description: successful operation
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TrustedServer'
+        '400':
+          description: failed operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      summary: Forget the pinned key of a Companion
+      operationId: removeTrustedServer
+      parameters:
+        - name: address
+          in: query
+          required: true
+          description: The address of the trusted server, as listed
+          schema:
+            type: string
+      responses:
+        '200':
+          description: successful operation
+        '400':
+          description: failed operation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: no trusted server has this address
+
   /update-info:
     get:
       summary: Get the latest update message
@@ -243,11 +284,128 @@ components:
         companionUnsupportedApi:
           type: boolean
           description: Whether the last successful Companion connection was with an unsupported API version
+        encryption:
+          $ref: '#/components/schemas/EncryptionStatus'
       required:
         - connected
         - companionVersion
         - companionApiVersion
         - companionUnsupportedApi
+        - encryption
+
+    EncryptionStatus:
+      type: object
+      description: >-
+        Encryption of the connection to Companion (Satellite API 1.18.0 and later).
+        Its presence means this Satellite supports encryption.
+      properties:
+        protocols:
+          type: array
+          items:
+            type: string
+          description: The Noise protocols this Satellite supports, most preferred first
+        clientPublicKey:
+          type: string
+          description: >-
+            The static public key which identifies this Satellite to Companion, as hex.
+            Companion knows an encrypted client as `key:<this value>`
+        clientFingerprint:
+          type: string
+          description: The fingerprint of clientPublicKey, as shown to users (SHA-256, uppercase hex pairs separated by `:`)
+        state:
+          type: string
+          enum: ['disconnected', 'negotiating', 'plaintext', 'encrypted']
+          description: Whether the current connection is encrypted
+        serverEncryptionOptions:
+          type: array
+          nullable: true
+          items:
+            type: string
+          description: >-
+            The ENCRYPTION list Companion offered on this connection. Null when Companion sent none (it does not support
+            encryption), or it is not known yet
+        serverFingerprint:
+          type: string
+          nullable: true
+          description: The fingerprint of Companion's key, from the most recent encryption handshake
+        pinnedServerFingerprint:
+          type: string
+          nullable: true
+          description: The fingerprint pinned for the Companion currently connected to, if any
+        approved:
+          type: boolean
+          nullable: true
+          description: Whether Companion has approved this Satellite. Null when not known, or for an unencrypted connection
+        error:
+          allOf:
+            - $ref: '#/components/schemas/EncryptionError'
+          nullable: true
+          description: Why the last connection was refused for a security reason. Cleared once a connection succeeds
+      required:
+        - protocols
+        - clientPublicKey
+        - clientFingerprint
+        - state
+        - serverEncryptionOptions
+        - serverFingerprint
+        - pinnedServerFingerprint
+        - approved
+        - error
+
+    TrustedServer:
+      type: object
+      description: A Companion whose key is pinned
+      properties:
+        address:
+          type: string
+          description: >-
+            The full address the key is pinned for, eg `tcp://companion.local:16622` or `ws://proxy.local/companion-a`.
+            TCP and WebSocket to the same Companion are pinned separately
+        fingerprint:
+          type: string
+          description: The fingerprint its key must have
+        source:
+          type: string
+          enum: ['manual', 'first-use']
+          description: Whether it was pinned by the user or the api, or on the first approved connection
+        addedAt:
+          type: number
+          description: When it was pinned, in ms since the epoch
+        lastConnectedAt:
+          type: number
+          nullable: true
+          description: When an approved encrypted session with it was last established, in ms since the epoch
+      required:
+        - address
+        - fingerprint
+        - source
+        - addedAt
+        - lastConnectedAt
+
+    EncryptionError:
+      type: object
+      properties:
+        code:
+          type: string
+          enum: ['server-key-mismatch', 'no-common-protocol', 'encryption-unavailable', 'handshake-failed', 'rejected']
+          description: >-
+            server-key-mismatch: Companion's key does not match the pinned one.
+            no-common-protocol: Companion requires encryption using protocols this Satellite doesn't support.
+            encryption-unavailable: this Satellite requires encryption (or has pinned the server), but Companion doesn't offer it.
+            handshake-failed: the encryption handshake failed.
+            rejected: Companion closed the connection straight after the handshake, which it does to a blocked client
+        message:
+          type: string
+          description: A description of the error, for the log
+        expectedFingerprint:
+          type: string
+          description: For server-key-mismatch, the pinned fingerprint
+        receivedFingerprint:
+          type: string
+          description: For server-key-mismatch, the fingerprint of the key Companion presented
+      required:
+        - code
+        - message
 
     ConfigData:
       type: object
@@ -282,6 +440,22 @@ components:
           enum: ['off', 'low', 'medium', 'high']
           description: Size of the cache of button bitmaps, so that Companion only has to send each one once. The cache grows with the number and resolution of the buttons on the connected surfaces
 
+        encryptionRequired:
+          type: boolean
+          description: Never connect to Companion unencrypted, even when it allows that. Connecting to a Companion without encryption support then fails
+        pinServerKeyOnFirstUse:
+          type: boolean
+          description: Remember the key of each Companion on the first approved encrypted connection to it, and refuse a different key after that
+        pinnedServerFingerprint:
+          type: string
+          nullable: true
+          description: >-
+            The fingerprint Companion's key must have, for the Companion address in this config. While set, the connection
+            must be encrypted. Pins are kept per full address (see /trusted-servers), so changing the address shows the
+            pin for the new one.
+            When updating, it applies to the address in the same update if there is one, and null removes it.
+            Accepted in either case, with or without the `:` separators
+
         httpEnabled:
           type: boolean
           description: Enable the HTTP api. This is readonly in the HTTP api
@@ -300,6 +474,9 @@ components:
         - mdnsEnabled
         - detailedUsageEnabled
         - bitmapCacheSize
+        - encryptionRequired
+        - pinServerKeyOnFirstUse
+        - pinnedServerFingerprint
         - httpEnabled
         - httpPort
         - httpAllowAnyHost
@@ -337,6 +514,21 @@ components:
           enum: ['off', 'low', 'medium', 'high']
           description: Size of the cache of button bitmaps, so that Companion only has to send each one once. The cache grows with the number and resolution of the buttons on the connected surfaces
 
+        encryptionRequired:
+          type: boolean
+          description: Never connect to Companion unencrypted, even when it allows that. Connecting to a Companion without encryption support then fails
+        pinServerKeyOnFirstUse:
+          type: boolean
+          description: Remember the key of each Companion on the first approved encrypted connection to it, and refuse a different key after that
+        pinnedServerFingerprint:
+          type: string
+          nullable: true
+          description: >-
+            The fingerprint Companion's key must have, for the Companion address in this config. While set, the connection
+            must be encrypted. Pins are kept per full address (see /trusted-servers), so changing the address shows the
+            pin for the new one.
+            When updating, it applies to the address in the same update if there is one, and null removes it.
+            Accepted in either case, with or without the `:` separators
         httpAllowAnyHost:
           type: boolean
           description: Allow the HTTP api to be used through any hostname, rather than only the IP addresses and names of this machine. Leaving this off protects against websites changing the config using DNS rebinding

@@ -1,5 +1,5 @@
 import { useSatelliteApi } from '@/Api/Context'
-import { BeatLoader } from 'react-spinners'
+import { Loader2 } from 'lucide-react'
 import { JSX, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useQueryClient } from '@tanstack/react-query'
@@ -33,7 +33,8 @@ export function SurfacesRescan({ className }: { className?: string }): JSX.Eleme
 	return (
 		<>
 			<Button onClick={doRescan} disabled={running} className={className}>
-				{running ? <BeatLoader /> : 'Rescan'}
+				{running ? <Loader2 className="animate-spin" data-icon="inline-start" /> : null}
+				Rescan
 			</Button>
 		</>
 	)

@@ -28,6 +28,7 @@ import {
 	type SatelliteMessageArgs,
 } from '@companion-app/satellite-protocol/codec'
 import {
+	MAX_CLIENT_INFO_LENGTH,
 	MAX_LINE_LENGTH,
 	SATELLITE_CONTROL_EVENTS,
 	type SatelliteControlEvent,
@@ -35,6 +36,22 @@ import {
 import { getSatelliteFeatures, isApiVersionAtLeast } from '@companion-app/satellite-protocol/versions'
 import { stripUnsupportedManifestFeatures } from '../translateSchema.js'
 import type { GridSize } from '@companion-surface/host'
+import {
+	buildSatelliteNoisePrologue,
+	chooseSatelliteEncryption,
+	encodeSatelliteTcpFrame,
+	NOISE_MAX_MESSAGE_SIZE,
+	parseSatelliteEncryptionOptions,
+	SATELLITE_ENCRYPTION_PLAINTEXT,
+	SATELLITE_NOISE_PROTOCOLS,
+	SatelliteTcpFrameReader,
+} from '@companion-app/satellite-protocol/encryption'
+import {
+	formatSatelliteKeyFingerprintSync,
+	SatelliteNoiseClientSession,
+	satelliteKeyPairFromSecret,
+	type SatelliteKeyPair,
+} from './noiseSession.js'
 
 const PING_UNACKED_LIMIT = 15 // Arbitrary number
 const PING_IDLE_TIMEOUT = 1000 // Pings are allowed to be late if another packet has been received recently
@@ -62,6 +79,8 @@ const BITMAP_CACHE_LIMIT_FACTOR = 2
 
 export interface CompanionSatelliteClientOptions {
 	debug?: boolean
+	/** This client's static key pair, which identifies it to Companion. A new one is generated when not given */
+	keyPair?: SatelliteKeyPair
 	/** @internal Allows the transport to be replaced in tests */
 	socketFactory?: CompanionSatelliteSocketFactory
 }
@@ -136,12 +155,77 @@ export interface ClientCapabilities {
 	supportsSurfaceManifest: boolean
 }
 
+/** How the client decides whether to trust a connection */
+export interface SatelliteSecurityOptions {
+	/** Never continue unencrypted, even when Companion allows it */
+	requireEncryption: boolean
+	/**
+	 * The fingerprint Companion's key must have, for the server being connected to. When set, the connection must be
+	 * encrypted, whatever `requireEncryption` says
+	 */
+	pinnedFingerprint: string | null
+}
+
+/**
+ * The state of encryption for the current connection.
+ * - `disconnected`: there is no connection
+ * - `negotiating`: connected, and deciding whether to encrypt, or doing the handshake
+ * - `plaintext`: the session is unencrypted
+ * - `encrypted`: the session is encrypted
+ */
+export type SatelliteEncryptionState = 'disconnected' | 'negotiating' | 'plaintext' | 'encrypted'
+
+export type SatelliteSecurityErrorCode =
+	/** Companion's key does not match the pinned one */
+	| 'server-key-mismatch'
+	/** Companion requires encryption, using protocols this client doesn't support */
+	| 'no-common-protocol'
+	/** This client requires encryption (or has pinned the server), but Companion doesn't offer any it supports */
+	| 'encryption-unavailable'
+	/** The handshake or encrypted session failed */
+	| 'handshake-failed'
+	/** Companion closed the connection straight after the handshake, which it does to a blocked client */
+	| 'rejected'
+
+/** How this client describes itself to the user in Companion, with CLIENT-INFO (API v1.18+) */
+export interface SatelliteClientInfo {
+	/** The name of this installation */
+	name: string
+	appName: string
+	/** A semver version, or `dev` when not an official build */
+	appVersion: string
+}
+
+export interface SatelliteSecurityError {
+	code: SatelliteSecurityErrorCode
+	message: string
+	/** For server-key-mismatch, the pinned fingerprint */
+	expectedFingerprint?: string
+	/** For server-key-mismatch, the fingerprint of the key Companion presented */
+	receivedFingerprint?: string
+}
+
+/**
+ * Where the connection is in deciding whether to encrypt.
+ * - `pending`: waiting for the plaintext CAPS
+ * - `plaintext`: continuing unencrypted
+ * - `starting`: ENCRYPT-START has been sent, waiting for the reply. Nothing may be sent meanwhile
+ * - `handshake`: exchanging Noise handshake messages
+ * - `encrypted`: the handshake is complete
+ */
+/** The commands handled before Satellite has chosen plaintext or finished the encryption handshake */
+const NEGOTIATION_COMMANDS: ReadonlySet<string> = new Set(['PING', 'PONG', 'BEGIN', 'CAPS', 'ENCRYPT-START'])
+
+type ConnectionEncryptionStep = 'pending' | 'plaintext' | 'starting' | 'handshake' | 'encrypted'
+
 export type CompanionSatelliteClientEvents = {
 	error: [Error]
 	log: [string]
 	connected: []
 	connecting: []
 	disconnected: []
+	/** An encrypted session has been established, and Companion has said whether this client is approved */
+	encryptedSession: [{ fingerprint: string; approved: boolean; connectionDetails: SomeConnectionDetails }]
 
 	draw: [CompanionSatelliteClientDrawProps]
 	brightness: [{ deviceId: string; percent: number }]
@@ -167,6 +251,32 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 	private socket: ICompanionSatelliteClient | undefined
 
 	private readonly lineBuffer = new SatelliteLineBuffer(MAX_LINE_LENGTH)
+
+	private readonly _keyPair: SatelliteKeyPair
+	private _security: SatelliteSecurityOptions = {
+		requireEncryption: false,
+		pinnedFingerprint: null,
+	}
+
+	private _encryptionStep: ConnectionEncryptionStep = 'pending'
+	/** The plaintext BEGIN, CAPS and ENCRYPT-START lines, without terminators, for the handshake prologue */
+	private _plaintextBeginLine: string | null = null
+	private _plaintextCapsLine: string | null = null
+	private _encryptStartLine: string | null = null
+	private _noiseSession: SatelliteNoiseClientSession | null = null
+	private _tcpFrameReader: SatelliteTcpFrameReader | null = null
+	/** Whether BEGIN has been received inside the encrypted session */
+	private _encryptedBeginReceived = false
+	/** The ENCRYPTION list from the plaintext CAPS. Null when it wasn't sent, or isn't known yet */
+	private _serverEncryptionOptions: string[] | null = null
+	/** The fingerprint of Companion's key, from the most recent handshake */
+	private _serverFingerprint: string | null = null
+	/** Whether Companion has approved this client. Null when unknown, or for a plaintext session */
+	private _approved: boolean | null = null
+	/** Why the most recent connection was refused for security reasons, cleared once a connection succeeds */
+	private _securityError: SatelliteSecurityError | null = null
+	private _clientInfo: SatelliteClientInfo | null = null
+	private _supportsClientInfo = false
 
 	private _pingInterval: NodeJS.Timeout | undefined
 	private _handshakeTimeout: NodeJS.Timeout | undefined
@@ -288,6 +398,78 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		}
 	}
 
+	/** The public key which identifies this client to Companion */
+	public get publicKey(): Buffer {
+		return Buffer.from(this._keyPair.publicKey)
+	}
+	public get fingerprint(): string {
+		return formatSatelliteKeyFingerprintSync(this._keyPair.publicKey)
+	}
+	public get securityOptions(): Readonly<SatelliteSecurityOptions> {
+		return this._security
+	}
+	public get encryptionState(): SatelliteEncryptionState {
+		if (!this.socket || !this._connected) return 'disconnected'
+		switch (this._encryptionStep) {
+			case 'plaintext':
+				return 'plaintext'
+			case 'encrypted':
+				return this._encryptedBeginReceived ? 'encrypted' : 'negotiating'
+			case 'pending':
+			case 'starting':
+			case 'handshake':
+				return 'negotiating'
+			default:
+				assertNever(this._encryptionStep)
+				return 'negotiating'
+		}
+	}
+	/** The ENCRYPTION list Companion sent, or null when it sent none (older than API 1.18.0) or it isn't known yet */
+	public get serverEncryptionOptions(): readonly string[] | null {
+		return this._serverEncryptionOptions
+	}
+	/** The fingerprint of Companion's key, from the most recent handshake */
+	public get serverFingerprint(): string | null {
+		return this._serverFingerprint
+	}
+	/** Whether Companion has approved this client, or null when unknown, or for a plaintext session */
+	public get approved(): boolean | null {
+		return this._approved
+	}
+	public get securityError(): SatelliteSecurityError | null {
+		return this._securityError
+	}
+
+	/** Whether this connection must not continue unencrypted */
+	private get mustEncrypt(): boolean {
+		return this._security.requireEncryption || !!this._security.pinnedFingerprint
+	}
+
+	/**
+	 * Change how connections are trusted. When the current connection no longer meets them, or the last one failed for
+	 * a security reason, it reconnects
+	 */
+	public setSecurityOptions(options: Partial<SatelliteSecurityOptions>, reconnectIfNeeded = true): void {
+		this._security = { ...this._security, ...options }
+
+		if (!this._connectionActive || !reconnectIfNeeded) return
+
+		const pin = this._security.pinnedFingerprint
+		const stale =
+			this._securityError !== null ||
+			(this._encryptionStep === 'plaintext' && this.mustEncrypt) ||
+			(this._encryptionStep === 'encrypted' && !!pin && pin !== this._serverFingerprint)
+		if (!stale) return
+
+		this.emit('log', 'Security settings changed, reconnecting')
+		this._securityError = null
+		if (this._retryConnectTimeout) {
+			clearTimeout(this._retryConnectTimeout)
+			this._retryConnectTimeout = undefined
+		}
+		this.initSocket()
+	}
+
 	public get capabilities(): ClientCapabilities {
 		return {
 			supportsSurfaceManifest: this._supportsSurfaceManifest,
@@ -299,6 +481,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 
 		this.debug = !!options.debug
 		this.socketFactory = options.socketFactory ?? createCompanionSatelliteSocket
+		this._keyPair = options.keyPair ?? satelliteKeyPairFromSecret(undefined)
 
 		// Don't auto initSocket, as that can trigger an uncaught error
 	}
@@ -331,6 +514,14 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 					this.emit('log', 'Connection closed')
 				}
 
+				// Companion closes the connection of a blocked client as soon as the handshake completes
+				if (this._encryptionStep === 'encrypted' && !this._encryptedBeginReceived && !this._securityError) {
+					this.setSecurityError(
+						'rejected',
+						'Companion closed the connection after the encryption handshake. This satellite may be blocked in Companion',
+					)
+				}
+
 				this.resetConnectionState()
 
 				if (!this._retryConnectTimeout && this._connectionActive) {
@@ -340,13 +531,15 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 							this.emit('log', 'Trying reconnect')
 							this.initSocket()
 						},
-						this._companionUnsupported ? RECONNECT_DELAY_UNSUPPORTED : RECONNECT_DELAY,
+						this._companionUnsupported || this._securityError
+							? RECONNECT_DELAY_UNSUPPORTED
+							: RECONNECT_DELAY,
 					)
 				}
 			},
-			onData: (d) => {
+			onData: (d, isBinary) => {
 				if (this.socket !== socket) return
-				this._handleReceivedData(d)
+				this._handleReceivedData(socket, d, isBinary)
 			},
 			onConnect: () => {
 				if (this.socket !== socket) {
@@ -365,6 +558,8 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 				this._handshakeComplete = false
 				this._pingUnackedCount = 0
 				this.lineBuffer.clear()
+				this.resetEncryptionState()
+				this._serverFingerprint = null
 
 				if (!this._pingInterval) {
 					this._pingInterval = setInterval(() => this.sendPing(), PING_INTERVAL)
@@ -407,6 +602,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		this._removedDevices.clear()
 
 		this._supportsSubscriptions = false
+		this._supportsClientInfo = false
 		this._companionBitmapFormats = []
 		this.resetBitmapCache()
 		this._pendingConnected = false
@@ -419,6 +615,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		}
 		this._connected = false
 		this.lineBuffer.clear()
+		this.resetEncryptionState()
 
 		if (this._pingInterval) {
 			clearInterval(this._pingInterval)
@@ -426,8 +623,47 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		}
 	}
 
+	/**
+	 * Forget the encryption of the current connection. The server fingerprint and any security error are kept, so that
+	 * they can still be shown after the connection has closed
+	 */
+	private resetEncryptionState(): void {
+		this._encryptionStep = 'pending'
+		this._plaintextBeginLine = null
+		this._plaintextCapsLine = null
+		this._encryptStartLine = null
+		this._noiseSession = null
+		this._tcpFrameReader = null
+		this._encryptedBeginReceived = false
+		this._serverEncryptionOptions = null
+		this._approved = null
+	}
+
+	private setSecurityError(
+		code: SatelliteSecurityErrorCode,
+		message: string,
+		details?: Pick<SatelliteSecurityError, 'expectedFingerprint' | 'receivedFingerprint'>,
+	): void {
+		this._securityError = { code, message, ...details }
+		this.emit('log', `Connection refused: ${message}`)
+	}
+
+	/** Whether lines can be sent now. Nothing may be sent between ENCRYPT-START and the end of the handshake */
+	private get canSendLines(): boolean {
+		return this._encryptionStep !== 'starting' && this._encryptionStep !== 'handshake'
+	}
+
+	/**
+	 * Whether surface traffic can flow. Until Satellite has chosen plaintext or finished the encryption handshake (which
+	 * verifies Companion's key), only negotiation and liveness messages are allowed, so that nothing such as a PIN is sent
+	 * in the clear and nothing from an unverified peer reaches a surface
+	 */
+	private get negotiationComplete(): boolean {
+		return this._encryptionStep === 'plaintext' || this._encryptionStep === 'encrypted'
+	}
+
 	private sendPing(): void {
-		if (this._connected && this.socket) {
+		if (this._connected && this.socket && this.canSendLines) {
 			if (this._pingUnackedCount > PING_UNACKED_LIMIT && this._lastReceivedAt <= Date.now() - PING_IDLE_TIMEOUT) {
 				// Ping was never acked, so it looks like a timeout
 				this.emit('log', 'ping timeout')
@@ -440,7 +676,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 			}
 
 			this._pingUnackedCount++
-			this.socket.write('PING\n')
+			this.writeLine('PING\n')
 		}
 	}
 
@@ -449,6 +685,8 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 			this.disconnect()
 		}
 		this._connectionActive = true
+		this._securityError = null
+		this._serverFingerprint = null
 
 		setImmediate(() => {
 			this.emit('connecting')
@@ -484,13 +722,226 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		}
 	}
 
-	private _handleReceivedData(data: string): void {
+	private _handleReceivedData(socket: ICompanionSatelliteClient, data: Buffer, isBinary: boolean): void {
 		this._lastReceivedAt = Date.now()
+
+		// After ENCRYPT-START OK, everything is Noise messages
+		if (this._noiseSession) {
+			if (this._connectionDetails.mode === 'ws') {
+				// Each binary frame is one Noise message, and text frames are not allowed
+				if (!isBinary) {
+					this.failEncryptedConnection(socket, 'Received a text frame in an encrypted session')
+					return
+				}
+				this.handleNoiseMessage(socket, data)
+			} else {
+				const reader = (this._tcpFrameReader ??= new SatelliteTcpFrameReader(NOISE_MAX_MESSAGE_SIZE))
+				const { messages, invalid } = reader.push(data)
+				for (const message of messages) {
+					if (this.socket !== socket) return
+					this.handleNoiseMessage(socket, message)
+				}
+				if (invalid && this.socket === socket) {
+					this.failEncryptedConnection(socket, 'Received an invalid frame in an encrypted session')
+				}
+			}
+			return
+		}
+
+		this.handleReceivedData(socket, data)
+	}
+
+	/**
+	 * Process part of the line stream, plaintext or decrypted. The line buffer decodes it, including a character split
+	 * across messages
+	 */
+	private handleReceivedData(socket: ICompanionSatelliteClient, data: Uint8Array): void {
+		const wasFramed = !!this._noiseSession
 		const { lines, overflow } = this.lineBuffer.push(data)
-		for (const line of lines) this.handleCommand(line)
-		if (overflow) {
+		for (const line of lines) {
+			if (this.socket !== socket) return
+
+			// Nothing may follow ENCRYPT-START OK in plaintext
+			if (!wasFramed && this._noiseSession) {
+				this.failEncryptedConnection(socket, 'Received plaintext after ENCRYPT-START')
+				return
+			}
+
+			this.handleCommand(line)
+		}
+		if (overflow && this.socket === socket) {
 			this.emit('log', 'Received line too long, reconnecting')
+			socket.destroy()
+		}
+	}
+
+	private failEncryptedConnection(socket: ICompanionSatelliteClient, message: string): void {
+		if (!this._securityError && this._encryptionStep !== 'encrypted') {
+			this.setSecurityError('handshake-failed', `Encryption handshake failed: ${message}`)
+		} else {
+			this.emit('log', `${message}, reconnecting`)
+		}
+		socket.destroy()
+	}
+
+	private handleNoiseMessage(socket: ICompanionSatelliteClient, message: Uint8Array): void {
+		const session = this._noiseSession
+		if (!session) return
+
+		let plaintext: Buffer | null
+		try {
+			plaintext = session.receive(message)
+		} catch (e) {
+			// A key mismatch has already set the error
+			this.failEncryptedConnection(socket, e instanceof Error ? e.message : String(e))
+			return
+		}
+
+		// A handshake message
+		if (plaintext === null) return
+
+		this.handleReceivedData(socket, plaintext)
+	}
+
+	/**
+	 * Decide whether to encrypt, from the ENCRYPTION in the plaintext CAPS (or its absence)
+	 * @returns true to continue in plaintext
+	 */
+	private chooseEncryption(capsParams: ParsedParams | null): boolean {
+		const offered = capsParams ? parseSatelliteEncryptionOptions(capsParams) : [SATELLITE_ENCRYPTION_PLAINTEXT]
+		this._serverEncryptionOptions = capsParams && typeof capsParams.ENCRYPTION === 'string' ? offered : null
+
+		const supported: string[] = [...SATELLITE_NOISE_PROTOCOLS]
+		if (!this.mustEncrypt) supported.push(SATELLITE_ENCRYPTION_PLAINTEXT)
+
+		const choice = chooseSatelliteEncryption(offered, supported)
+		if (choice === SATELLITE_ENCRYPTION_PLAINTEXT) {
+			this._encryptionStep = 'plaintext'
+			if (this._serverEncryptionOptions === null) {
+				this.emit('log', 'Companion does not support encryption, continuing unencrypted')
+			} else {
+				this.emit(
+					'log',
+					`Companion offers no encryption this satellite supports (offered: ${offered.join(', ')}; supported: ${SATELLITE_NOISE_PROTOCOLS.join(', ')}), continuing unencrypted`,
+				)
+			}
+			return true
+		}
+
+		if (choice === null) {
+			const noiseOffered = offered.filter((option) => option !== SATELLITE_ENCRYPTION_PLAINTEXT)
+			if (!offered.includes(SATELLITE_ENCRYPTION_PLAINTEXT)) {
+				this.setSecurityError(
+					'no-common-protocol',
+					`Companion requires encryption, but offers none that this satellite supports (offered: ${noiseOffered.join(', ') || 'none'}; supported: ${SATELLITE_NOISE_PROTOCOLS.join(', ')}). Update Satellite or Companion`,
+				)
+			} else {
+				const why = this._security.pinnedFingerprint
+					? "Companion's key is pinned for this server"
+					: 'this satellite requires encryption'
+				this.setSecurityError(
+					'encryption-unavailable',
+					this._serverEncryptionOptions === null
+						? `This Companion does not support encryption, but ${why}. Update Companion, or change the encryption settings`
+						: `Companion offers no encryption this satellite supports (offered: ${noiseOffered.join(', ') || 'none'}; supported: ${SATELLITE_NOISE_PROTOCOLS.join(', ')}), but ${why}`,
+				)
+			}
 			this.socket?.destroy()
+			return false
+		}
+
+		this.startEncryption(choice)
+		return false
+	}
+
+	private startEncryption(protocol: string): void {
+		const line = `ENCRYPT-START PROTOCOL="${protocol}"`
+		this._encryptStartLine = line
+		this._encryptionStep = 'starting'
+		this.emit('log', `Starting encryption with ${protocol}`)
+		this.socket?.write(`${line}\n`)
+	}
+
+	private handleEncryptStartReply(params: ParsedParams): void {
+		const socket = this.socket
+		if (this._encryptionStep !== 'starting' || !socket) {
+			this.emit('log', 'Ignoring unexpected ENCRYPT-START reply')
+			return
+		}
+
+		if (!params.OK || params.ERROR) {
+			this.failEncryptedConnection(
+				socket,
+				`Companion refused ENCRYPT-START: ${params.MESSAGE || 'Unknown Error'}`,
+			)
+			return
+		}
+
+		const prologue = buildSatelliteNoisePrologue(
+			this._plaintextBeginLine ?? '',
+			this._plaintextCapsLine ?? '',
+			this._encryptStartLine ?? '',
+		)
+
+		this._encryptionStep = 'handshake'
+		this.lineBuffer.clear()
+		this._tcpFrameReader =
+			this._connectionDetails.mode === 'tcp' ? new SatelliteTcpFrameReader(NOISE_MAX_MESSAGE_SIZE) : null
+		this._noiseSession = new SatelliteNoiseClientSession(
+			this._keyPair,
+			prologue,
+			(message) => this.writeNoiseMessage(socket, message),
+			(remoteKey) => this.verifyServerKey(remoteKey),
+			() => {
+				this._encryptionStep = 'encrypted'
+				this.emit('log', `Encrypted session established with Companion ${this._serverFingerprint}`)
+			},
+		)
+
+		try {
+			this._noiseSession.start()
+		} catch (e) {
+			this.failEncryptedConnection(socket, e instanceof Error ? e.message : String(e))
+		}
+	}
+
+	/** Check Companion's key against the pinned one. Throws when it is not trusted */
+	private verifyServerKey(remoteKey: Buffer): void {
+		const fingerprint = formatSatelliteKeyFingerprintSync(remoteKey)
+		this._serverFingerprint = fingerprint
+
+		const pinned = this._security.pinnedFingerprint
+		if (pinned && pinned !== fingerprint) {
+			this.setSecurityError(
+				'server-key-mismatch',
+				`Companion's key has changed: expected ${pinned}, got ${fingerprint}. If Companion was reinstalled or its key was regenerated, clear the pinned key`,
+				{ expectedFingerprint: pinned, receivedFingerprint: fingerprint },
+			)
+			throw new Error("Companion's key does not match the pinned key")
+		}
+	}
+
+	private writeNoiseMessage(socket: ICompanionSatelliteClient, message: Uint8Array): void {
+		if (this.socket !== socket) return
+		socket.write(this._connectionDetails.mode === 'tcp' ? encodeSatelliteTcpFrame(message) : message)
+	}
+
+	/** Send part of the line stream, encrypting it when the session is encrypted */
+	private writeLine(data: string): void {
+		const socket = this.socket
+		if (!socket || !this.canSendLines) return
+
+		const session = this._noiseSession
+		if (!session) {
+			socket.write(data)
+			return
+		}
+
+		try {
+			session.send(data, NOISE_MAX_MESSAGE_SIZE)
+		} catch (e) {
+			this.emit('log', `Failed to encrypt: ${e instanceof Error ? e.message : e}, reconnecting`)
+			socket.destroy()
 		}
 	}
 
@@ -498,9 +949,15 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		const { command: cmd, body } = splitSatelliteCommand(line)
 		const params = parseLineParameters(body)
 
-		switch (cmd.toUpperCase()) {
+		const upperCmd = cmd.toUpperCase()
+		if (!this.negotiationComplete && !NEGOTIATION_COMMANDS.has(upperCmd)) {
+			this.emit('log', `Ignoring ${upperCmd} before the connection is set up`)
+			return
+		}
+
+		switch (upperCmd) {
 			case 'PING':
-				this.socket?.write(`PONG ${body}\n`)
+				this.writeLine(`PONG ${body}\n`)
 				break
 			case 'PONG':
 				// this.emit('log','Got pong')
@@ -528,11 +985,31 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 				this.emit('log', `Removed device: ${body}`)
 				break
 			case 'BEGIN':
+				if (this._encryptionStep === 'pending') {
+					this._plaintextBeginLine = line
+				} else if (this._encryptionStep === 'encrypted') {
+					this._encryptedBeginReceived = true
+				} else if (this._encryptionStep !== 'plaintext') {
+					this.emit('log', 'Ignoring BEGIN during the encryption handshake')
+					break
+				}
 				this.emit('log', `Connected to Companion: ${body}`)
 				this.handleBegin(params)
 				break
 			case 'CAPS':
+				if (this._encryptionStep === 'pending') {
+					this._plaintextCapsLine = line
+					if (!this.chooseEncryption(params)) break
+				} else if (this._encryptionStep === 'encrypted') {
+					this.handleEncryptedCaps(params)
+				} else if (this._encryptionStep !== 'plaintext') {
+					this.emit('log', 'Ignoring CAPS during the encryption handshake')
+					break
+				}
 				this.handleCaps(params)
+				break
+			case 'ENCRYPT-START':
+				this.handleEncryptStartReply(params)
 				break
 			case 'DEVICE-CONFIG':
 				this.handleDeviceConfig(params)
@@ -552,6 +1029,9 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 			case 'BITMAP-COST':
 				// Only replied to on error
 				if (params.ERROR) this.emit('log', `Bitmap cost failed: ${JSON.stringify(params)}`)
+				break
+			case 'CLIENT-INFO':
+				if (params.ERROR) this.emit('log', `CLIENT-INFO rejected: ${params.MESSAGE || 'Unknown Error'}`)
 				break
 			case 'SUB-STATE':
 				// Subscription state updates - not currently used
@@ -631,7 +1111,8 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		this._pendingConnected = true
 		const expectCaps = features.caps
 		if (!expectCaps) {
-			// Older Companion versions don't send CAPS, complete immediately
+			// Older Companion versions don't send CAPS, so can't encrypt. Complete immediately
+			if (this._encryptionStep === 'pending' && !this.chooseEncryption(null)) return
 			this.completeConnection()
 		}
 		// For API >= 1.10.0, CAPS is required by spec — wait for it unconditionally.
@@ -864,7 +1345,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		)
 
 		try {
-			this.socket?.write(message)
+			this.writeLine(message)
 		} catch (e) {
 			this.clearPendingDevice(deviceId)
 			throw e
@@ -881,9 +1362,25 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		this._pendingDevices.clear()
 	}
 
+	/** The CAPS sent inside the encrypted session, which says whether this client is approved */
+	private handleEncryptedCaps(params: ParsedParams): void {
+		this._approved = params.APPROVED === undefined ? true : isTruthy(params.APPROVED)
+		if (!this._approved) this.emit('log', 'Waiting for approval in Companion')
+
+		const fingerprint = this._serverFingerprint
+		if (fingerprint) {
+			this.emit('encryptedSession', {
+				fingerprint,
+				approved: this._approved,
+				connectionDetails: { ...this._connectionDetails },
+			})
+		}
+	}
+
 	private handleCaps(params: ParsedParams): void {
 		const features = getSatelliteFeatures(this._companionApiVersion ?? '', params)
 
+		this._supportsClientInfo = features.clientInfo
 		this._supportsSubscriptions = features.subscriptions
 		if (this._supportsSubscriptions) {
 			this.emit('log', 'Companion supports button subscriptions')
@@ -919,12 +1416,35 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 	private completeConnection(): void {
 		if (!this._pendingConnected) return
 		this._pendingConnected = false
+		this._securityError = null
 		this.clearHandshakeTimeout()
 		const socket = this.socket
 		setImmediate(() => {
 			if (!this._connected || this.socket !== socket) return
 			this._handshakeComplete = true
+			this.sendClientInfo()
 			this.emit('connected')
+		})
+	}
+
+	/**
+	 * Set how this client describes itself to the user in Companion. Sent once connected, after encrypting when
+	 * encrypting, and again whenever this changes
+	 */
+	public setClientInfo(info: SatelliteClientInfo): void {
+		this._clientInfo = { ...info }
+		if (this._handshakeComplete) this.sendClientInfo()
+	}
+
+	private sendClientInfo(): void {
+		const info = this._clientInfo
+		if (!info || !this._supportsClientInfo) return
+
+		// Each CLIENT-INFO replaces the last, so all the fields are always sent
+		this.sendMessage('CLIENT-INFO', null, null, {
+			NAME: clientInfoValue(info.name),
+			APP_NAME: clientInfoValue(info.appName),
+			APP_VERSION: clientInfoValue(info.appVersion),
 		})
 	}
 
@@ -1339,6 +1859,8 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		deviceId: string | null,
 		args: SatelliteMessageArgs,
 	): void {
+		if (!this.negotiationComplete) return
+
 		let message: string
 		try {
 			message = formatSatelliteMessage(messageName, status, deviceId, args)
@@ -1347,7 +1869,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 			this.emit('log', `Failed to send ${messageName}: ${e instanceof Error ? e.message : e}`)
 			return
 		}
-		this.socket?.write(message)
+		this.writeLine(message)
 	}
 }
 
@@ -1361,4 +1883,16 @@ function calculateBitmapBytesPerFrame(manifest: SatelliteSurfaceLayout): number 
 		if (bitmap) bytes += bitmap.w * bitmap.h * 4
 	}
 	return bytes
+}
+
+/** Fit a CLIENT-INFO value to what Companion accepts: one line, trimmed, of at most MAX_CLIENT_INFO_LENGTH */
+function clientInfoValue(value: string): string {
+	let text = value.replace(/[\r\n]+/g, ' ').trim()
+	if (text.length > MAX_CLIENT_INFO_LENGTH) {
+		text = text.slice(0, MAX_CLIENT_INFO_LENGTH)
+		// Don't leave half of a character made of a surrogate pair
+		if (/[\uD800-\uDBFF]$/.test(text)) text = text.slice(0, -1)
+		text = text.trim()
+	}
+	return text
 }

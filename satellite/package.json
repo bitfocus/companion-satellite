@@ -20,6 +20,7 @@
 		"@types/koa": "^3.0.6",
 		"@types/koa-static": "^4.0.4",
 		"@types/node": "^24.19.5",
+		"@types/noise-handshake": "^3.0.3",
 		"@types/ws": "^8.18.2",
 		"electron": "45.8.2",
 		"electron-builder": "^26.17.0",
@@ -30,7 +31,7 @@
 		"node": "^24.13"
 	},
 	"dependencies": {
-		"@companion-app/satellite-protocol": "^0.3.1",
+		"@companion-app/satellite-protocol": "^0.4.0",
 		"@companion-surface/host": "^1.5.0",
 		"@julusian/bonjour-service": "^1.6.0",
 		"@julusian/image-rs": "^2.5.0",
@@ -46,6 +47,7 @@
 		"koa-static": "^5.0.0",
 		"nanoid": "^6.0.2",
 		"node-hid": "^3.5.0",
+		"noise-handshake": "^4.2.1",
 		"pino": "^10.4.0",
 		"pino-pretty": "^13.2.0",
 		"thread-tools": "^0.2.0",

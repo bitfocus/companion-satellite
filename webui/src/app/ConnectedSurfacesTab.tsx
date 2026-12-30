@@ -1,10 +1,11 @@
 import { SurfacesRescan } from './SurfacesRescan'
+import { SectionHeading } from '@/components/SectionHeading'
 import { useQuery } from '@tanstack/react-query'
 import { useSatelliteApi } from '@/Api/Context'
 import { ApiSurfaceInfo } from '@/Api/types'
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell, TableCaption } from '@/components/ui/table'
-import { BarLoader } from 'react-spinners'
 import { CONNECTED_SURFACES_QUERY_KEY } from './constants'
+import { LoadingState, ErrorState } from '@/components/LoadState'
 import { JSX } from 'react'
 
 export function ConnectedSurfacesTab(): JSX.Element {
@@ -17,13 +18,12 @@ export function ConnectedSurfacesTab(): JSX.Element {
 
 	return (
 		<div>
-			<h3 className="text-2xl font-bold dark:text-white">
-				Connected Surfaces
-				<SurfacesRescan className="ml-2 float-right" />
-			</h3>
+			<SectionHeading title="Connected Surfaces" action={<SurfacesRescan />} />
 
-			{connectedSurfaces.isLoading ? <BarLoader color="#ffffff" className="mt-4" /> : null}
-			{connectedSurfaces.error ? <p>Error: {connectedSurfaces.error.message.toString()}</p> : null}
+			{connectedSurfaces.isLoading ? <LoadingState /> : null}
+			{connectedSurfaces.error ? (
+				<ErrorState title="Couldn't load the connected surfaces" error={connectedSurfaces.error} />
+			) : null}
 			{connectedSurfaces.data && <ConnectedSurfacesList surfaces={connectedSurfaces.data} />}
 		</div>
 	)

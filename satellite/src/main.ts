@@ -7,9 +7,12 @@ import { CompanionSatelliteClient } from './client/client.js'
 import { SurfaceManager } from './surface-manager.js'
 import { RestServer } from './rest.js'
 import {
-	getConnectionDetailsFromConfig,
+	connectFromConfig,
+	getClientKeyPair,
 	listenToConnectionConfigChanges,
 	listenToBitmapCacheConfigChanges,
+	listenToClientInfoConfigChanges,
+	listenToSecurityConfigChanges,
 	openHeadlessConfig,
 } from './config.js'
 import { fileURLToPath } from 'url'
@@ -42,12 +45,13 @@ const webRoot = fileURLToPath(new URL('../../webui/dist', import.meta.url))
 const appInfo = getAppInfo(false)
 logger.info(`Satellite version: ${appInfo.build}`)
 
-const client = new CompanionSatelliteClient({ debug: true })
+const client = new CompanionSatelliteClient({ debug: true, keyPair: getClientKeyPair(appConfig) })
+logger.info(`Satellite key fingerprint: ${client.fingerprint}`)
 const surfaceManager = await SurfaceManager.create(client, appConfig.get('surfacePluginsEnabled'), false)
 const updateChecker = new UpdateChecker(appInfo, appConfig)
 const usageStatistics = new UsageStatistics(appInfo, appConfig, client, surfaceManager)
 const server = new RestServer(webRoot, appConfig, client, surfaceManager, updateChecker, usageStatistics)
-const mdnsAnnouncer = new MdnsAnnouncer(appConfig)
+const mdnsAnnouncer = new MdnsAnnouncer(appConfig, client.publicKey)
 
 const clientLogger = createLogger('SatelliteClient')
 client.on('log', (l) => clientLogger.info(l))
@@ -74,13 +78,15 @@ asyncExitHook(
 )
 
 const tryConnect = () => {
-	client.connect(getConnectionDetailsFromConfig(appConfig)).catch((e) => {
+	connectFromConfig(appConfig, client).catch((e) => {
 		clientLogger.error(`Failed to connect: ${e}`)
 	})
 }
 
 listenToConnectionConfigChanges(appConfig, tryConnect)
+listenToSecurityConfigChanges(appConfig, client)
 listenToBitmapCacheConfigChanges(appConfig, client)
+listenToClientInfoConfigChanges(appConfig, client, appInfo)
 appConfig.onDidChange(
 	'surfacePluginsEnabled',
 	debounceFn(() => surfaceManager.updatePluginsEnabled(appConfig.get('surfacePluginsEnabled')), {

@@ -99,6 +99,86 @@ describe('REST config routes', () => {
 		expect(appConfig.get('remotePort')).toBe(16622)
 	})
 
+	const FINGERPRINT = Array.from({ length: 32 }, (_, i) => i.toString(16).padStart(2, '0').toUpperCase()).join(':')
+
+	it('pins a fingerprint for the address saved with it, as Companion does when adopting a satellite', async () => {
+		const res = await post({
+			host: 'Companion.local',
+			port: 16622,
+			encryptionRequired: true,
+			pinnedServerFingerprint: FINGERPRINT.replaceAll(':', '').toLowerCase(),
+		})
+
+		expect(res.status).toBe(200)
+		const body = JSON.parse(res.text)
+		expect(body).toMatchObject({ encryptionRequired: true, pinnedServerFingerprint: FINGERPRINT })
+		expect(appConfig.get('trustedServers')).toEqual({
+			'tcp://companion.local:16622': {
+				fingerprint: FINGERPRINT,
+				source: 'manual',
+				addedAt: expect.any(Number),
+				lastConnectedAt: null,
+			},
+		})
+	})
+
+	it('keeps pins per full address, and shows the one for the current address', async () => {
+		await post({ host: 'first', port: 16622, pinnedServerFingerprint: FINGERPRINT })
+		expect(JSON.parse((await post({ host: 'second' })).text).pinnedServerFingerprint).toBeNull()
+
+		// Another Companion on the same host, on another port
+		expect(JSON.parse((await post({ host: 'first', port: 16700 })).text).pinnedServerFingerprint).toBeNull()
+		expect(JSON.parse((await post({ host: 'FIRST', port: 16622 })).text).pinnedServerFingerprint).toBe(FINGERPRINT)
+
+		// Companions behind one reverse proxy, under different paths
+		await post({ protocol: 'ws', wsAddress: 'ws://proxy/a/', pinnedServerFingerprint: FINGERPRINT })
+		expect(JSON.parse((await post({ wsAddress: 'ws://proxy/b' })).text).pinnedServerFingerprint).toBeNull()
+		expect(JSON.parse((await post({ wsAddress: 'WS://Proxy:80/a' })).text).pinnedServerFingerprint).toBe(
+			FINGERPRINT,
+		)
+	})
+
+	it('lists and removes trusted servers', async () => {
+		await post({ host: 'first', pinnedServerFingerprint: FINGERPRINT })
+
+		const list = await (await fetch(`${baseUrl}/api/trusted-servers`)).json()
+		expect(list).toEqual([
+			expect.objectContaining({ address: 'tcp://first:16622', fingerprint: FINGERPRINT, source: 'manual' }),
+		])
+
+		const remove = await fetch(
+			`${baseUrl}/api/trusted-servers?address=${encodeURIComponent('tcp://first:16622')}`,
+			{
+				method: 'DELETE',
+			},
+		)
+		expect(remove.status).toBe(200)
+		expect(appConfig.get('trustedServers')).toEqual({})
+
+		const missing = await fetch(`${baseUrl}/api/trusted-servers?address=nope`, { method: 'DELETE' })
+		expect(missing.status).toBe(404)
+	})
+
+	it('clears a pin with null', async () => {
+		await post({ host: 'first', pinnedServerFingerprint: FINGERPRINT })
+		const res = await post({ pinnedServerFingerprint: null })
+
+		expect(res.status).toBe(200)
+		expect(appConfig.get('trustedServers')).toEqual({})
+	})
+
+	it.each([['not hex'], ['AB:CD'], [123]])('rejects an invalid fingerprint %s', async (value) => {
+		const res = await post({ host: 'other-host', pinnedServerFingerprint: value })
+
+		expect(res.status).toBe(400)
+		expect(appConfig.get('remoteIp')).toBe('127.0.0.1')
+	})
+
+	it('does not reveal the secret key', async () => {
+		const res = await fetch(`${baseUrl}/api/config`)
+		expect(await res.text()).not.toContain('clientSecretKey')
+	})
+
 	describe('POST /api/surfaces/plugins/enabled', () => {
 		async function postPlugins(body: string): Promise<number> {
 			const res = await fetch(`${baseUrl}/api/surfaces/plugins/enabled`, {
