@@ -18,6 +18,7 @@ const BITMAP_CACHE_SIZE_ITEMS = [
 ]
 
 const FIELDS = [
+	'installationName',
 	'mdnsEnabled',
 	'detailedUsageEnabled',
 	'bitmapCacheSize',
@@ -39,7 +40,29 @@ function SettingsContent({ config }: { config: ApiConfigData }): JSX.Element {
 
 	return (
 		<ConfigFormElement form={form}>
-			<FormSection title="MDNS Discovery" first />
+			<FormSection title="This Satellite" first />
+
+			<form.Field
+				name="installationName"
+				children={(field) => (
+					<FormRow
+						label="Installation Name"
+						htmlFor={field.name}
+						hint="The name of this Satellite, shown in Companion and in MDNS announcements."
+					>
+						<Input
+							type="text"
+							id={field.name}
+							name={field.name}
+							value={field.state.value}
+							onBlur={field.handleBlur}
+							onChange={(e) => field.handleChange(e.target.value)}
+						/>
+					</FormRow>
+				)}
+			/>
+
+			<FormSection title="MDNS Discovery" />
 
 			<form.Field
 				name="mdnsEnabled"

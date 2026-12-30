@@ -7,7 +7,7 @@ import { ConfigFormElement, ConfigLoader, FormRow, FormSection, SaveRow } from '
 import { useConfigForm, useConnectionStatus } from './configHooks.js'
 import { TrustedServers } from './TrustedServers'
 
-const FIELDS = ['installationName', 'pinServerKeyOnFirstUse'] as const
+const FIELDS = ['pinServerKeyOnFirstUse'] as const
 
 export function SecurityTab(): JSX.Element {
 	return (
@@ -28,27 +28,8 @@ function SecurityConfigContent({ config }: { config: ApiConfigData }): JSX.Eleme
 
 	return (
 		<ConfigFormElement form={form}>
-			<FormSection title="This Satellite" first />
+			<FormSection title="Identity" first />
 
-			<form.Field
-				name="installationName"
-				children={(field) => (
-					<FormRow
-						label="Installation Name"
-						htmlFor={field.name}
-						hint="The name of this Satellite, shown in Companion and in MDNS announcements."
-					>
-						<Input
-							type="text"
-							id={field.name}
-							name={field.name}
-							value={field.state.value}
-							onBlur={field.handleBlur}
-							onChange={(e) => field.handleChange(e.target.value)}
-						/>
-					</FormRow>
-				)}
-			/>
 			<SatelliteIdentityRow />
 
 			<FormSection title="Pinning" />
