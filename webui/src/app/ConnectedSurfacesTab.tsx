@@ -42,9 +42,11 @@ function ConnectedSurfacesList({ surfaces }: { surfaces: ApiSurfaceInfo[] }): JS
 				{surfaces.map((surface) => (
 					<TableRow key={surface.surfaceId}>
 						<TableCell>
-							<span className="font-medium">{surface.productName}</span>
+							<span className="font-medium">{surface.name || surface.productName}</span>
 							<br />
-							<span className="font-medium text-gray-500">{surface.pluginName}</span>
+							<span className="font-medium text-gray-500">
+								{surface.name ? `${surface.productName} · ${surface.pluginName}` : surface.pluginName}
+							</span>
 						</TableCell>
 						<TableCell className="font-medium">{surface.surfaceId}</TableCell>
 					</TableRow>
