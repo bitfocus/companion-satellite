@@ -45,6 +45,11 @@ export class UsageStatistics {
 	buildPayload(): UsageStatisticsPayload {
 		const enabledPlugins = this.#appConfig.get('surfacePluginsEnabled') ?? {}
 
+		const authAccounts = { admin: 0, readonly: 0 }
+		for (const account of this.#appConfig.get('authAccounts') ?? []) {
+			authAccounts[account.role]++
+		}
+
 		const surfaceCounts = new Map<string, number>()
 		for (const surface of this.#surfaceManager.getOpenSurfacesInfo()) {
 			surfaceCounts.set(surface.pluginId, (surfaceCounts.get(surface.pluginId) ?? 0) + 1)
@@ -71,6 +76,17 @@ export class UsageStatistics {
 
 				restEnabled: !!this.#appConfig.get('restEnabled'),
 				mdnsEnabled: !!this.#appConfig.get('mdnsEnabled'),
+
+				encryptionState: this.#client.encryptionState,
+				encryptionRequired: !!this.#appConfig.get('encryptionRequired'),
+				pinServerKeyOnFirstUse: !!this.#appConfig.get('pinServerKeyOnFirstUse'),
+				trustedServerCount: Object.keys(this.#appConfig.get('trustedServers') ?? {}).length,
+
+				authAccounts,
+				restAllowAnyHost: !!this.#appConfig.get('restAllowAnyHost'),
+
+				bitmapCacheSize: this.#appConfig.get('bitmapCacheSize'),
+				bitmapCacheActive: this.#client.supportsBitmapCache,
 			},
 		}
 	}

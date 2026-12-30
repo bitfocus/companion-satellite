@@ -1017,6 +1017,55 @@
 											"mdnsEnabled": {
 												"type": "boolean",
 												"description": "Indicates if mDNS announcements are enabled"
+											},
+											"encryptionState": {
+												"type": "string",
+												"description": "State of the connection to Companion (eg disconnected, negotiating, plaintext, encrypted)"
+											},
+											"encryptionRequired": {
+												"type": "boolean",
+												"description": "Whether Satellite refuses unencrypted connections"
+											},
+											"pinServerKeyOnFirstUse": {
+												"type": "boolean",
+												"description": "Whether Companion's key is pinned the first time it connects"
+											},
+											"trustedServerCount": {
+												"type": "integer",
+												"minimum": 0,
+												"maximum": 9007199254740991,
+												"description": "Number of Companion keys this installation trusts"
+											},
+											"authAccounts": {
+												"type": "object",
+												"properties": {
+													"admin": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 9007199254740991,
+														"description": "Number of admin login accounts"
+													},
+													"readonly": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 9007199254740991,
+														"description": "Number of readonly login accounts"
+													}
+												},
+												"required": ["admin", "readonly"],
+												"description": "Number of login accounts for each role. Both 0 means logins aren't set up"
+											},
+											"restAllowAnyHost": {
+												"type": "boolean",
+												"description": "Whether the HTTP API accepts requests for any Host header"
+											},
+											"bitmapCacheSize": {
+												"type": "string",
+												"description": "Bitmap cache setting (eg off, low, medium, high)"
+											},
+											"bitmapCacheActive": {
+												"type": "boolean",
+												"description": "Whether the connected Companion negotiated the bitmap cache"
 											}
 										},
 										"required": [
