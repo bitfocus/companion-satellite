@@ -11,7 +11,15 @@ import { randomUUID } from 'crypto'
 
 const nanoidHex = customAlphabet('0123456789abcdef')
 
-export type SatelliteConfigInstance = Conf<SatelliteConfig>
+/**
+ * The config store, limited to the typed overloads of `get` and `set`.
+ * Conf also accepts any other string as a key with any value, so a typo in a key name would quietly save junk
+ */
+export type SatelliteConfigInstance = Omit<Conf<SatelliteConfig>, 'get' | 'set'> & {
+	get<Key extends keyof SatelliteConfig>(key: Key): SatelliteConfig[Key]
+	set<Key extends keyof SatelliteConfig>(key: Key, value: SatelliteConfig[Key]): void
+	set(values: Partial<SatelliteConfig>): void
+}
 
 export type BitmapCacheSize = 'off' | 'low' | 'medium' | 'high'
 
@@ -35,6 +43,7 @@ export interface SatelliteConfig {
 
 	restEnabled: boolean
 	restPort: number
+	restAllowAnyHost: boolean
 
 	mdnsEnabled: boolean
 
@@ -91,6 +100,12 @@ export const satelliteConfigSchema: Schema<SatelliteConfig> = {
 		maximum: 65535,
 		default: 9999,
 	},
+	restAllowAnyHost: {
+		type: 'boolean',
+		description:
+			'Allow the HTTP api to be used through any hostname, rather than only the IP addresses and names of this machine. This makes it possible for websites to change the config, using DNS rebinding',
+		default: false,
+	},
 	mdnsEnabled: {
 		type: 'boolean',
 		description: 'Enable mDNS announcement',
@@ -142,12 +157,21 @@ export const satelliteConfigSchema: Schema<SatelliteConfig> = {
 	},
 }
 
-export function ensureFieldsPopulated(store: Conf<SatelliteConfig>): void {
-	// Note: This doesn't appear to do anything, as Conf is populated with defaults
+/**
+ * Fill in any missing fields with their defaults
+ * @param defaultOverrides Defaults to use instead of the ones from the schema
+ */
+export function ensureFieldsPopulated(
+	store: SatelliteConfigInstance,
+	defaultOverrides: Partial<SatelliteConfig> = {},
+): void {
+	// Note: This only does something for electron-store, which has no schema. Conf is populated with the schema defaults
 	for (const [key, schema] of Object.entries<any>(satelliteConfigSchema)) {
-		if (store.get(key) === undefined && schema.default !== undefined) {
+		const typedKey = key as keyof SatelliteConfig
+		const defaultValue = defaultOverrides[typedKey] ?? schema.default
+		if (store.get(typedKey) === undefined && defaultValue !== undefined) {
 			// Ensure values are written to disk
-			store.set(key, schema.default)
+			store.set({ [typedKey]: defaultValue })
 		}
 	}
 
@@ -159,7 +183,10 @@ export function ensureFieldsPopulated(store: Conf<SatelliteConfig>): void {
 	}
 	for (const [oldId, newId] of Object.entries(renamedIds)) {
 		if (enabledPlugins[newId] === undefined && enabledPlugins[oldId] !== undefined) {
-			store.set(`surfacePluginsEnabled.${newId}`, !!enabledPlugins[oldId])
+			store.set('surfacePluginsEnabled', {
+				...store.get('surfacePluginsEnabled'),
+				[newId]: !!enabledPlugins[oldId],
+			})
 		}
 	}
 
@@ -168,7 +195,7 @@ export function ensureFieldsPopulated(store: Conf<SatelliteConfig>): void {
 	store.store = store.store
 }
 
-export function openHeadlessConfig(rawConfigPath: string): Conf<SatelliteConfig> {
+export function openHeadlessConfig(rawConfigPath: string): SatelliteConfigInstance {
 	const absoluteConfigPath = path.isAbsolute(rawConfigPath) ? rawConfigPath : path.join(process.cwd(), rawConfigPath)
 
 	const appConfig = new Conf<SatelliteConfig>({

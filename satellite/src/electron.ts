@@ -53,7 +53,10 @@ const appConfig = new electronStore<SatelliteConfig>({
 	// migrations: satelliteConfigMigrations,
 })
 setMaxListeners(0, appConfig.events)
-ensureFieldsPopulated(appConfig)
+ensureFieldsPopulated(appConfig, {
+	// The desktop app is configured through its own window, so the http api is only needed to configure it remotely
+	restEnabled: false,
+})
 
 // const electronUpdater = new ElectronUpdater()
 
@@ -262,7 +265,27 @@ function openUpdateLink() {
 	const info = updateChecker.getInfo()
 	if (info?.type !== 'update' || !info.link) return
 
-	shell.openExternal(info.link).catch((e) => {
+	openExternalLink(info.link)
+}
+
+/**
+ * Open a link in the browser. Only web links are allowed, as the os will open anything else (eg `file:` urls or
+ * custom protocols) with whichever app is registered for it
+ */
+function openExternalLink(url: string) {
+	let protocol: string
+	try {
+		protocol = new URL(url).protocol
+	} catch {
+		console.error(`Not opening invalid link: ${url}`)
+		return
+	}
+	if (protocol !== 'http:' && protocol !== 'https:') {
+		console.error(`Not opening link with disallowed protocol: ${url}`)
+		return
+	}
+
+	shell.openExternal(url).catch((e) => {
 		console.error('Failed to open shell', e)
 	})
 }
@@ -318,10 +341,13 @@ function openConfigWindow(tab?: string) {
 	})
 	// Open links (eg update downloads) in the browser, rather than a new electron win
 	win.webContents.setWindowOpenHandler(({ url }) => {
-		shell.openExternal(url).catch((e) => {
-			console.error('Failed to open shell', e)
-		})
+		openExternalLink(url)
 		return { action: 'deny' }
+	})
+	// The window must only ever show the config ui, as the preload gives any page in it access to the config
+	win.webContents.on('will-navigate', (e) => {
+		e.preventDefault()
+		openExternalLink(e.url)
 	})
 	if (isProduction) win.removeMenu()
 

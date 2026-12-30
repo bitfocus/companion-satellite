@@ -287,12 +287,12 @@ function ConnectionConfigContent({ config }: { config: ApiConfigData }): JSX.Ele
 					)}
 				/>
 
+				<hr className="col-span-3 col-start-2" />
+
+				<legend className="col-span-3 col-start-2 px-1">HTTP Interface & API</legend>
+
 				{api.includeApiEnable && (
 					<>
-						<hr className="col-span-3 col-start-2" />
-
-						<legend className="col-span-3 col-start-2 px-1">HTTP Interface & API</legend>
-
 						<form.Field
 							name="httpEnabled"
 							children={(field) => (
@@ -327,6 +327,33 @@ function ConnectionConfigContent({ config }: { config: ApiConfigData }): JSX.Ele
 						/>
 					</>
 				)}
+
+				<form.Field
+					name="httpAllowAnyHost"
+					children={(field) => (
+						<FormRow
+							label="Allow Any Hostname"
+							htmlFor={field.name}
+							hint={
+								<>
+									Allow the HTTP interface to be used through any hostname. When off, it can only be used through the IP
+									address of this machine, its hostname or its .local name.
+									<br />
+									Only turn this on if you access Satellite through another name, as it allows malicious websites to
+									change its settings.
+								</>
+							}
+						>
+							<Switch
+								id={field.name}
+								name={field.name}
+								checked={field.state.value}
+								onBlur={field.handleBlur}
+								onCheckedChange={(checked) => field.handleChange(checked)}
+							/>
+						</FormRow>
+					)}
+				/>
 
 				<form.Subscribe
 					selector={(state) => [state.canSubmit, state.isSubmitting, state.isDirty]}

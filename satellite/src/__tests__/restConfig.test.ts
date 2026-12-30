@@ -9,7 +9,7 @@ import { RestServer } from '../rest.js'
 import { updateConfig } from '../apiTypes.js'
 import { satelliteConfigSchema, type SatelliteConfig } from '../config.js'
 
-describe('POST /api/config', () => {
+describe('REST config routes', () => {
 	let dir: string
 	let appConfig: Conf<SatelliteConfig>
 	let server: http.Server
@@ -64,10 +64,69 @@ describe('POST /api/config', () => {
 		expect(appConfig.get('remotePort')).toBe(16622)
 	})
 
+	it.each([
+		['json', 'application/json', JSON.stringify({ port: 12345 })],
+		['text', 'text/plain', '12345'],
+	])('saves the port posted as %s to /api/port', async (_name, contentType, body) => {
+		const res = await fetch(`${baseUrl}/api/port`, {
+			method: 'POST',
+			headers: { 'content-type': contentType },
+			body,
+		})
+
+		expect(res.status).toBe(200)
+		expect(appConfig.get('remotePort')).toBe(12345)
+	})
+
+	it.each([
+		['json', 'application/json', JSON.stringify({ port: 12345.5 })],
+		['text', 'text/plain', '12345.5'],
+	])('refuses a fractional port posted as %s to /api/port', async (_name, contentType, body) => {
+		const res = await fetch(`${baseUrl}/api/port`, {
+			method: 'POST',
+			headers: { 'content-type': contentType },
+			body,
+		})
+
+		expect(res.status).toBe(400)
+		expect(appConfig.get('remotePort')).toBe(16622)
+	})
+
 	it('saves nothing when the config schema rejects part of an update', () => {
 		expect(() => updateConfig(appConfig, { host: 'other-host', port: 16622.5 })).toThrow()
 
 		expect(appConfig.get('remoteIp')).toBe('127.0.0.1')
 		expect(appConfig.get('remotePort')).toBe(16622)
+	})
+
+	describe('POST /api/surfaces/plugins/enabled', () => {
+		async function postPlugins(body: string): Promise<number> {
+			const res = await fetch(`${baseUrl}/api/surfaces/plugins/enabled`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body,
+			})
+			return res.status
+		}
+
+		it('saves the enabled state of plugins', async () => {
+			expect(await postPlugins(JSON.stringify({ loupedeck: false }))).toBe(200)
+
+			expect(appConfig.get('surfacePluginsEnabled')).toMatchObject({
+				loupedeck: false,
+				'elgato-stream-deck': true,
+			})
+		})
+
+		it.each([
+			['null', 'null'],
+			['an array', '[true]'],
+			['a non-boolean value', JSON.stringify({ loupedeck: 'no' })],
+		])('rejects %s', async (_name, body) => {
+			const before = appConfig.get('surfacePluginsEnabled')
+
+			expect(await postPlugins(body)).toBe(400)
+			expect(appConfig.get('surfacePluginsEnabled')).toEqual(before)
+		})
 	})
 })
