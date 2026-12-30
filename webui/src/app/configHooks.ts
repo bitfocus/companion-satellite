@@ -7,13 +7,14 @@ import { CONNECTION_CONFIG_QUERY_KEY, CONNECTION_STATUS_QUERY_KEY, TRUSTED_SERVE
 /**
  * A form for some of the config. Each tab has its own, and saving one only sends its own fields,
  * so that it doesn't overwrite changes made elsewhere since the page loaded
- * @param prepareUpdate Adjust the update before it is sent
+ * @param prepareUpdate Adjust the update before it is sent. `isChanged` tells whether the user changed a field since the
+ * form was loaded or saved
  */
 // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types -- the form type is inferred by useForm, and is too long to write out
 export function useConfigForm(
 	config: ApiConfigData,
 	fields: readonly (keyof ApiConfigData)[],
-	prepareUpdate?: (update: ApiConfigDataUpdate) => void,
+	prepareUpdate?: (update: ApiConfigDataUpdate, isChanged: (field: keyof ApiConfigData) => boolean) => void,
 ) {
 	const api = useSatelliteApi()
 	const queryClient = useQueryClient()
@@ -23,7 +24,7 @@ export function useConfigForm(
 		onSubmit: async ({ value }) => {
 			const update: Record<string, unknown> = {}
 			for (const field of fields) update[field] = value[field]
-			prepareUpdate?.(update)
+			prepareUpdate?.(update, (field) => !!form.getFieldMeta(field)?.isDirty)
 
 			const savedData = await api.saveConfig(update)
 

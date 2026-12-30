@@ -53,7 +53,12 @@ function ConnectionStatusData({ status }: ConnectionStatusDataProps) {
 			<NonIdealState
 				icon={ShieldAlert}
 				title={SECURITY_ERROR_TITLES[status.encryption.error.code] ?? 'Connection refused'}
-				description={<SecurityErrorDescription error={status.encryption.error} />}
+				description={
+					<SecurityErrorDescription
+						error={status.encryption.error}
+						pinned={!!status.encryption.pinnedServerFingerprint}
+					/>
+				}
 				iconClassName="h-12 w-12 text-red-500"
 				titleClassName="text-lg text-red-600 dark:text-red-400"
 			/>
@@ -121,9 +126,13 @@ const SECURITY_ERROR_HINTS: Partial<Record<SecurityError['code'], string>> = {
 }
 
 /** What went wrong and what to do about it. The error's message is meant for the log, so is only a fallback here */
-function SecurityErrorDescription({ error }: { error: SecurityError }): JSX.Element {
+function SecurityErrorDescription({ error, pinned }: { error: SecurityError; pinned: boolean }): JSX.Element {
 	// The title says what happened, so this only says what to do about it
-	const hint = SECURITY_ERROR_HINTS[error.code] ?? error.message
+	const hint =
+		// A pin also requires encryption
+		error.code === 'encryption-unavailable' && pinned
+			? 'Update Companion, or clear the pin and turn off encryption below.'
+			: (SECURITY_ERROR_HINTS[error.code] ?? error.message)
 
 	return (
 		<span className="flex flex-col items-center gap-3">

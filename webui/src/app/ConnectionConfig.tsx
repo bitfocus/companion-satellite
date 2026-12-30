@@ -20,11 +20,11 @@ export function ConnectionConfig(): JSX.Element {
 }
 
 function ConnectionConfigContent({ config }: { config: ApiConfigData }): JSX.Element {
-	const form = useConfigForm(config, FIELDS, (update: ApiConfigDataUpdate) => {
-		// A pin belongs to an address, so only send it when it was changed, else changing the address would copy it
-		const pinned = update.pinnedServerFingerprint || null
-		if (pinned === config.pinnedServerFingerprint) delete update.pinnedServerFingerprint
-		else update.pinnedServerFingerprint = pinned
+	const form = useConfigForm(config, FIELDS, (update: ApiConfigDataUpdate, isChanged) => {
+		// A pin belongs to an address, so only send it when the user changed it, else changing the address would copy it.
+		// A pin made on first use while the form was open is not a change by the user
+		if (isChanged('pinnedServerFingerprint')) update.pinnedServerFingerprint ||= null
+		else delete update.pinnedServerFingerprint
 	})
 
 	return (
@@ -183,9 +183,17 @@ function ConnectionConfigContent({ config }: { config: ApiConfigData }): JSX.Ele
 								onBlur={field.handleBlur}
 								onChange={(e) => field.handleChange(e.target.value || null)}
 							/>
-							<PinCurrentKeyButton
-								current={field.state.value}
-								onPin={(fingerprint) => field.handleChange(fingerprint)}
+							<form.Subscribe
+								selector={(state) => isSameAddress(state.values, config)}
+								children={(sameAddress) =>
+									// The connected Companion is at the saved address, so its key is only offered for that address
+									sameAddress ? (
+										<PinCurrentKeyButton
+											current={field.state.value}
+											onPin={(fingerprint) => field.handleChange(fingerprint)}
+										/>
+									) : null
+								}
 							/>
 							<Button
 								type="button"
@@ -212,6 +220,11 @@ function ConnectionConfigContent({ config }: { config: ApiConfigData }): JSX.Ele
 
 function isValidFingerprint(value: string): boolean {
 	return /^[0-9a-f]{64}$/i.test(value.replace(/[\s:]/g, ''))
+}
+
+function isSameAddress(a: ApiConfigData, b: ApiConfigData): boolean {
+	if (a.protocol !== b.protocol) return false
+	return a.protocol === 'ws' ? a.wsAddress === b.wsAddress : a.host === b.host && a.port === b.port
 }
 
 /** Fill in the key of the Companion connected to now */
