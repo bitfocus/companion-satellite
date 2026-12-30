@@ -81,6 +81,7 @@ logger.info(`Starting with config: ${appConfig.path}`)
 let auth: AuthManager
 try {
 	auth = new AuthManager(appConfig, authFileAccounts)
+	auth.checkHasAdmin()
 } catch (e) {
 	logger.error(e instanceof Error ? e.message : String(e))
 	await flushLogger()

@@ -255,20 +255,25 @@ describe('AuthManager', () => {
 		await expect(auth.createAccount('ops', 'password3', 'admin')).rejects.toMatchObject({ statusCode: 409 })
 	})
 
-	it('refuses an auth file without an admin, unless the config has one', async () => {
+	it('checks there is an admin to manage the accounts', async () => {
 		const viewer = { username: 'viewer', passwordHash: await hashPassword('password1'), role: 'readonly' as const }
-		expect(() => createManager([viewer])).toThrow(AuthAccountError)
+		expect(() => createManager().checkHasAdmin()).not.toThrow()
+		expect(() => createManager([viewer]).checkHasAdmin()).toThrow(AuthAccountError)
 
 		appConfig.set('authAccounts', [
 			{ username: 'admin', passwordHash: await hashPassword('password2'), role: 'admin' },
 		])
-		expect(() => createManager([viewer])).not.toThrow()
+		expect(() => createManager([viewer]).checkHasAdmin()).not.toThrow()
 
 		// A config admin hidden by a readonly file account of the same name doesn't count
 		appConfig.set('authAccounts', [
 			{ username: 'viewer', passwordHash: await hashPassword('password2'), role: 'admin' },
 		])
-		expect(() => createManager([viewer])).toThrow(AuthAccountError)
+		expect(() => createManager([viewer]).checkHasAdmin()).toThrow(AuthAccountError)
+
+		// Readonly config accounts left from when an auth file gave the admin
+		appConfig.set('authAccounts', [viewer])
+		expect(() => createManager().checkHasAdmin()).toThrow(AuthAccountError)
 	})
 
 	it('ignores config accounts hidden by a file account when counting admins', async () => {

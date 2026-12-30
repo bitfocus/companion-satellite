@@ -271,10 +271,21 @@ export class AuthManager {
 		this.#appConfig = appConfig
 		this.#fileAccounts = fileAccounts
 		this.#now = now
+	}
 
-		// The auth file can't be changed from the ui, so without an admin nobody could manage the accounts
-		if (fileAccounts.length > 0 && !this.#hasAdmin(this.#configAccounts())) {
-			throw new AuthAccountError('The auth file needs an admin account, as the config has none', 400)
+	/**
+	 * Check that some account can manage the others, as nobody could log in to fix it otherwise. This can happen when
+	 * the auth file has no admin, or when the config's accounts relied on an admin from an auth file no longer used.
+	 * The desktop app manages accounts without logging in, so it doesn't need this
+	 */
+	checkHasAdmin(): void {
+		if (!this.#hasAdmin(this.#configAccounts())) {
+			throw new AuthAccountError(
+				this.#fileAccounts.length > 0
+					? 'The auth file needs an admin account, as the config has none'
+					: 'The config has accounts but no admin, so nobody could manage them. Add an admin with an auth file, or remove authAccounts from the config',
+				400,
+			)
 		}
 	}
 
