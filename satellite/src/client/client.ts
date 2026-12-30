@@ -235,6 +235,8 @@ export type CompanionSatelliteClientEvents = {
 	lockedState: [{ deviceId: string; locked: boolean; characterCount: number; rotation?: 0 | 90 | -90 | 180 }]
 	deviceErrored: [{ deviceId: string; message: string }]
 	deviceConfig: [{ deviceId: string; config: Record<string, unknown> }]
+	/** The name the user gave the surface in Companion, empty when they haven't named it (API v1.18+) */
+	deviceName: [{ deviceId: string; name: string }]
 	controlEvent: [
 		{
 			deviceId: string
@@ -307,6 +309,7 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 	private _supportsJsonVariableValues = false
 	private _supportsAppearance = false
 	private _supportsControlEvents = false
+	private _supportsDefaultName = false
 	private _supportsBitmapCache = false
 
 	/** The cache budget, as a number of full size bitmaps for each button of the connected surfaces. 0 disables it */
@@ -1018,6 +1021,9 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 			case 'DEVICE-CONFIG':
 				this.handleDeviceConfig(params)
 				break
+			case 'DEVICE-NAME':
+				this.handleDeviceName(params)
+				break
 			case 'CONTROL-EVENT':
 				this.handleControlEvent(params)
 				break
@@ -1105,6 +1111,8 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		if (this._supportsControlEvents) {
 			this.emit('log', 'Companion supports control events')
 		}
+		// DEFAULT_NAME and DEVICE-NAME (API v1.18+). Some early betas of 1.18.0 predate them, and ignore DEFAULT_NAME
+		this._supportsDefaultName = isApiVersionAtLeast(apiVersion, '1.18.0')
 		this._supportsNonSquareBitmaps = false
 		this._supportsSubscriptions = false
 		this._supportsRotaryAmount = false
@@ -1452,6 +1460,15 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 		})
 	}
 
+	private handleDeviceName(params: ParsedParams): void {
+		if (typeof params.DEVICEID !== 'string') {
+			this.emit('log', 'Missing DEVICEID in DEVICE-NAME message')
+			return
+		}
+		const name = typeof params.NAME === 'string' ? params.NAME.trim() : ''
+		this.emit('deviceName', { deviceId: params.DEVICEID, name })
+	}
+
 	private handleDeviceConfig(params: ParsedParams): void {
 		if (typeof params.DEVICEID !== 'string') {
 			this.emit('log', 'Missing DEVICEID in DEVICE-CONFIG response')
@@ -1599,6 +1616,8 @@ export class CompanionSatelliteClient extends EventEmitter<CompanionSatelliteCli
 				...(props.controlEvents && this._supportsControlEvents
 					? { CONTROL_EVENTS: SATELLITE_CONTROL_EVENTS.join(',') }
 					: {}),
+				// An empty DEFAULT_NAME leaves the naming to the user, and asks for DEVICE-NAME with their name (API v1.18+)
+				...(this._supportsDefaultName ? { DEFAULT_NAME: '' } : {}),
 			}
 
 			if (this.supportsSurfaceManifest) {

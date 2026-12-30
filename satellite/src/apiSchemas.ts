@@ -242,6 +242,11 @@ export const SurfaceInfoSchema = z
 	.object({
 		surfaceId: z.string().describe('ID of the surface'),
 		productName: z.string().describe('Product Name of the surface'),
+		name: z
+			.string()
+			.describe(
+				'Name the user gave the surface in Companion, or empty if it has none or Companion is too old to say',
+			),
 		pluginId: z.string().describe('Plugin ID of the surface'),
 		pluginName: z.string().describe('Plugin name of the surface'),
 	})

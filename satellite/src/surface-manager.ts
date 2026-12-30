@@ -56,6 +56,8 @@ export class SurfaceManager {
 	readonly #logger = createLogger('SurfaceManager')
 
 	readonly #surfaces: Map<SurfaceId, SurfaceInfo>
+	/** The names the user gave the surfaces in Companion, for those that have one */
+	readonly #companionNames = new Map<SurfaceId, string>()
 	/** Surfaces which are in the process of being opened */
 	readonly #pendingSurfaces: Set<SurfaceId>
 	/** Surfaces waiting for their initial DEVICE-CONFIG packet — suppresses that packet in the global deviceConfig handler */
@@ -532,6 +534,15 @@ export class SurfaceManager {
 				},
 			),
 		)
+		client.on('deviceName', (msg) => {
+			if (!this.#surfaces.has(msg.deviceId)) return
+
+			if (msg.name) {
+				this.#companionNames.set(msg.deviceId, msg.name)
+			} else {
+				this.#companionNames.delete(msg.deviceId)
+			}
+		})
 		client.on(
 			'deviceErrored',
 			wrapAsync(
@@ -625,6 +636,7 @@ export class SurfaceManager {
 		try {
 			// cleanup
 			this.#surfaces.delete(surfaceId)
+			this.#companionNames.delete(surfaceId)
 			this.#client.removeDevice(surfaceId)
 		} catch (_e) {
 			// Ignore
@@ -756,6 +768,7 @@ export class SurfaceManager {
 				pluginName: this.#plugins.get(surface.pluginId)?.handler.info?.pluginName ?? 'Unknown',
 				surfaceId: surface.surfaceId,
 				productName: surface.productName,
+				name: this.#companionNames.get(surface.surfaceId) ?? '',
 			}))
 			.toArray()
 			.sort((a, b) => a.surfaceId.localeCompare(b.surfaceId))

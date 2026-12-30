@@ -191,3 +191,60 @@ describe('CompanionSatelliteClient control events and appearance', () => {
 		expect(companion.lastMessage('DEVICE-APPEARANCE')).toBeUndefined()
 	})
 })
+
+describe('CompanionSatelliteClient surface names', () => {
+	let companion: FakeCompanion
+	let client: CompanionSatelliteClient
+
+	afterEach(async () => {
+		client?.disconnect()
+		await companion?.close()
+	})
+
+	async function connect(apiVersion: string): Promise<void> {
+		companion = new FakeCompanion()
+		const port = await companion.listen()
+
+		client = new CompanionSatelliteClient()
+		client.on('error', () => null)
+		const connected = new Promise<void>((resolve) => client.once('connected', resolve))
+		await client.connect({ mode: 'tcp', host: '127.0.0.1', port })
+
+		await companion.waitFor(() => (companion.hasClient ? true : undefined))
+		companion.send(`BEGIN CompanionVersion=5.3.0 ApiVersion=${apiVersion}`)
+		companion.send('CAPS SUBSCRIPTIONS=0')
+		await connected
+	}
+
+	it('sends an empty default name, so Companion reports the name the user set', async () => {
+		await connect('1.18.0')
+
+		client.addDevice('dev1', 'Test', registerProps())
+		const params = await companion.waitFor(() => companion.lastMessage('ADD-DEVICE'))
+		expect(params.DEFAULT_NAME).toBe('')
+	})
+
+	it('does not send a default name to an older Companion', async () => {
+		await connect('1.17.0')
+
+		client.addDevice('dev1', 'Test', registerProps())
+		const params = await companion.waitFor(() => companion.lastMessage('ADD-DEVICE'))
+		expect(params.DEFAULT_NAME).toBeUndefined()
+	})
+
+	it('reports the names Companion sends', async () => {
+		await connect('1.18.0')
+
+		const names: unknown[] = []
+		client.on('deviceName', (e) => names.push(e))
+
+		companion.send('DEVICE-NAME DEVICEID=dev1 NAME="Main desk"')
+		companion.send('DEVICE-NAME DEVICEID=dev1 NAME=""')
+
+		await companion.waitFor(() => (names.length >= 2 ? true : undefined))
+		expect(names).toEqual([
+			{ deviceId: 'dev1', name: 'Main desk' },
+			{ deviceId: 'dev1', name: '' },
+		])
+	})
+})
