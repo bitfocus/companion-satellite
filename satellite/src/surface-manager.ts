@@ -320,6 +320,9 @@ export class SurfaceManager {
 		client.on('disconnected', () => {
 			this.#logger.info('disconnected')
 
+			// The names came from this Companion, which may not be the one connected to next
+			this.#companionNames.clear()
+
 			// A security error keeps happening until the settings change, so show that rather than 'Connecting'
 			const securityError = client.securityError
 			if (securityError) {
