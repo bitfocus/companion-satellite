@@ -1,11 +1,8 @@
 import { JSX, ReactNode, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { LogOut, ShieldAlert } from 'lucide-react'
 import { useSatelliteApi } from '@/Api/Context'
 import { useLoginNeeded } from '@/Api/authToken'
 import { restLogin, restLogout } from '@/Api/rest'
-import type { ApiAuthStatus } from '@/Api/types'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -33,10 +30,7 @@ function RestAuthGate({ children }: { children: ReactNode }): JSX.Element {
 			{needsLogin ? <LoginForm /> : null}
 			{!needsLogin && status.isLoading ? <LoadingState /> : null}
 			{/* If the status can't be loaded, the ui is shown anyway, so that each section says what failed */}
-			<div hidden={needsLogin || status.isLoading}>
-				{status.data ? <AuthNotice status={status.data} /> : null}
-				{children}
-			</div>
+			<div hidden={needsLogin || status.isLoading}>{children}</div>
 		</>
 	)
 }
@@ -95,53 +89,43 @@ function LoginForm(): JSX.Element {
 	)
 }
 
-/** Who is logged in, or a warning that no login is needed */
-function AuthNotice({ status }: { status: ApiAuthStatus }): JSX.Element | null {
+const noticeLinkClass = 'underline underline-offset-3 hover:text-foreground'
+
+/**
+ * A line saying who is logged in, or that no login is needed. Shown at the top of the card, like the update notices
+ */
+export function AuthNotice(): JSX.Element | null {
+	const api = useSatelliteApi()
+	const status = useAuthStatus()
 	const queryClient = useQueryClient()
 	const logout = useMutation({
 		mutationFn: restLogout,
 		onSettled: async () => queryClient.invalidateQueries(),
 	})
 
-	if (!status.authEnabled) {
+	if (!api.includeLogin || !status.data) return null
+
+	if (!status.data.authEnabled) {
 		return (
-			<Alert className="mb-4">
-				<ShieldAlert />
-				<AlertTitle>No login is needed</AlertTitle>
-				<AlertDescription>
-					<p>
-						Anyone who can reach this Satellite can change its settings.{' '}
-						<a href="#accounts" className="underline underline-offset-3">
-							Add an account
-						</a>{' '}
-						to require a login.
-					</p>
-				</AlertDescription>
-			</Alert>
+			<p className="text-xs text-muted-foreground text-center mb-2">
+				No login is needed, so anyone on the network can change these settings ·{' '}
+				<a href="#accounts" className={noticeLinkClass}>
+					Add an account
+				</a>
+			</p>
 		)
 	}
 
-	if (!status.account) return null
+	const account = status.data.account
+	if (!account) return null
 
 	return (
-		<div className="mb-4 space-y-3">
-			<div className="flex items-center justify-between gap-4 text-sm text-muted-foreground">
-				<span>
-					Logged in as <span className="font-medium text-foreground">{status.account.username}</span>
-					{status.account.role === 'readonly' ? ' (read-only)' : ''}
-				</span>
-				<Button type="button" variant="ghost" size="sm" disabled={logout.isPending} onClick={() => logout.mutate()}>
-					<LogOut />
-					Log out
-				</Button>
-			</div>
-			{status.account.role === 'readonly' ? (
-				<Alert>
-					<ShieldAlert />
-					<AlertTitle>Read-only account</AlertTitle>
-					<AlertDescription>You can view the settings, but changing them needs an admin account.</AlertDescription>
-				</Alert>
-			) : null}
-		</div>
+		<p className="text-xs text-muted-foreground text-center mb-2">
+			Logged in as <span className="font-medium text-foreground">{account.username}</span>
+			{account.role === 'readonly' ? ' (read-only, so settings can be viewed but not changed)' : ''} ·{' '}
+			<button type="button" className={noticeLinkClass} disabled={logout.isPending} onClick={() => logout.mutate()}>
+				Log out
+			</button>
+		</p>
 	)
 }

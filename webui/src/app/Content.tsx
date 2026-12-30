@@ -9,7 +9,7 @@ import { SecurityTab } from './SecurityTab'
 import { SettingsTab } from './SettingsTab'
 import { UpdateNotice } from './UpdateNotice'
 import { AccountsTab } from './AccountsTab'
-import { AuthGate } from './AuthGate'
+import { AuthGate, AuthNotice } from './AuthGate'
 import { useCanEdit } from './authHooks'
 import { MyErrorBoundary } from '@/Util/ErrorBoundary'
 import { JSX, useEffect, useState } from 'react'
@@ -61,6 +61,9 @@ function AppTabs({ hasPageHeader }: { hasPageHeader: boolean }): JSX.Element {
 				<CardHeader className="text-center pb-3">
 					<MyErrorBoundary>
 						<UpdateNotice />
+					</MyErrorBoundary>
+					<MyErrorBoundary>
+						<AuthNotice />
 					</MyErrorBoundary>
 					<TabsList className="flex-col sm:flex-row h-auto sm:h-9 w-full">
 						<TabsTrigger className="w-full sm:w-auto sm:flex-auto" value="connection">
