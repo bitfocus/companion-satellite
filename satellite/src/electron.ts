@@ -32,6 +32,10 @@ import {
 	compileStatus,
 	compileTrustedServers,
 	type ApiTrustedServer,
+	type ApiAuthAccount,
+	type ApiAuthAccountCreate,
+	type ApiAuthAccountUpdate,
+	type ApiAuthStatus,
 	updateConfig,
 	updateSurfacePluginsEnabledConfig,
 } from './apiTypes.js'
@@ -419,4 +423,24 @@ ipcMain.handle('removeTrustedServer', async (_e, address: string): Promise<void>
 })
 ipcMain.handle('getUsageStatistics', async (): Promise<ApiUsageStatisticsPayload> => {
 	return { ...usageStatistics.buildPayload() }
+})
+
+// The accounts are for the http api. This window never needs a login, so it can always manage them
+ipcMain.handle('getAuthStatus', async (): Promise<ApiAuthStatus> => {
+	return { authEnabled: auth.enabled, account: null }
+})
+ipcMain.handle('authAccounts', async (): Promise<ApiAuthAccount[]> => {
+	return auth.listAccounts()
+})
+ipcMain.handle('createAuthAccount', async (_e, account: ApiAuthAccountCreate): Promise<ApiAuthAccount> => {
+	return auth.createAccount(account.username, account.password, account.role)
+})
+ipcMain.handle(
+	'updateAuthAccount',
+	async (_e, username: string, changes: ApiAuthAccountUpdate): Promise<ApiAuthAccount> => {
+		return auth.updateAccount(username, changes)
+	},
+)
+ipcMain.handle('deleteAuthAccount', async (_e, username: string): Promise<void> => {
+	auth.deleteAccount(username)
 })

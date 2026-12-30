@@ -11,3 +11,7 @@ export const UPDATE_INFO_QUERY_KEY = 'updateInfo'
 export const USAGE_STATISTICS_QUERY_KEY = 'usageStatistics'
 
 export const TRUSTED_SERVERS_QUERY_KEY = 'trustedServers'
+
+export const AUTH_STATUS_QUERY_KEY = 'authStatus'
+
+export const AUTH_ACCOUNTS_QUERY_KEY = 'authAccounts'

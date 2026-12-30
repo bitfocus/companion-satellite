@@ -60,12 +60,16 @@ export const MIN_SESSION_TTL_MS = 60 * 1000
 const MAX_SESSIONS_PER_ACCOUNT = 50
 
 export function validateUsername(username: string): void {
-	if (!USERNAME_PATTERN.test(username))
+	if (typeof username !== 'string' || !USERNAME_PATTERN.test(username))
 		throw new AuthAccountError('Usernames must be 1 to 64 characters, of letters, numbers and any of . _ @ -', 400)
 }
 
+export function validateRole(role: string): asserts role is AuthRole {
+	if (!AUTH_ROLES.includes(role as AuthRole)) throw new AuthAccountError('The role must be admin or readonly', 400)
+}
+
 export function validatePassword(password: string): void {
-	if (password.length < PASSWORD_MIN_LENGTH || password.length > PASSWORD_MAX_LENGTH)
+	if (typeof password !== 'string' || password.length < PASSWORD_MIN_LENGTH || password.length > PASSWORD_MAX_LENGTH)
 		throw new AuthAccountError(`Passwords must be at least ${PASSWORD_MIN_LENGTH} characters`, 400)
 }
 
@@ -351,6 +355,7 @@ export class AuthManager {
 	async createAccount(username: string, password: string, role: AuthRole): Promise<AuthAccountInfo> {
 		validateUsername(username)
 		validatePassword(password)
+		validateRole(role)
 		if (this.#findAccount(username)) throw new AuthAccountError('An account with this username already exists', 409)
 
 		const passwordHash = await hashPassword(password)
@@ -367,6 +372,7 @@ export class AuthManager {
 	async updateAccount(username: string, changes: { role?: AuthRole; password?: string }): Promise<AuthAccountInfo> {
 		this.#getChangeableAccount(username)
 		if (changes.password !== undefined) validatePassword(changes.password)
+		if (changes.role !== undefined) validateRole(changes.role)
 		const passwordHash = changes.password !== undefined ? await hashPassword(changes.password) : undefined
 
 		// Looked up again, as it may have changed while hashing

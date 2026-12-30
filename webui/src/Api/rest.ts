@@ -9,6 +9,10 @@ import type {
 	ApiUpdateInfo,
 	ApiUsageStatisticsPayload,
 	ApiTrustedServer,
+	ApiAuthStatus,
+	ApiAuthAccount,
+	ApiAuthAccountCreate,
+	ApiAuthAccountUpdate,
 } from './types'
 import { createClient, createConfig } from '../../../satellite/src/generated/SatelliteApi/client/index.js'
 import {
@@ -25,16 +29,29 @@ import {
 	removeTrustedServer,
 	updateConfig,
 	updateSurfacePluginsEnabled,
+	getAuthStatus,
+	getAuthAccounts,
+	createAuthAccount,
+	updateAuthAccount,
+	deleteAuthAccount,
+	login,
+	logout,
 } from '../../../satellite/src/generated/SatelliteApi/index.js'
 import { reportHostNotAllowed } from './hostNotAllowed.js'
+import { getAuthToken, reportLoginNeeded, setAuthToken } from './authToken.js'
 
-const client = createClient(createConfig({ baseUrl: '/api' }))
+// The token is sent with every request which can need one
+const client = createClient(createConfig({ baseUrl: '/api', auth: () => getAuthToken() ?? undefined }))
 // Transport failures (eg network errors) have no response, rethrow them so they don't look like an error response
 client.interceptors.error.use((error, response) => {
 	if (!response) throw new Error("Couldn't reach Satellite", { cause: error })
 
 	if (response.status === 403 && isErrorBody(error) && error.code === 'HOST_NOT_ALLOWED') {
 		reportHostNotAllowed(error.message)
+	}
+	// A wrong password at login is the login form's to report. Anything else means the token is missing or has expired
+	if (response.status === 401 && !new URL(response.url).pathname.endsWith('/auth/login')) {
+		reportLoginNeeded()
 	}
 
 	return error
@@ -85,8 +102,53 @@ const CONFIG_UPDATE_FIELDS = [
 	'pinnedServerFingerprint',
 ] as const satisfies ReadonlyArray<keyof ApiConfigDataUpdate>
 
+/**
+ * Log in, and use the token for the requests after this
+ */
+export async function restLogin(username: string, password: string): Promise<void> {
+	const { data, error, response } = await login({ client, body: { username, password } })
+	if (error) throw toError(error, response)
+	setAuthToken(data.token)
+}
+
+/**
+ * End the session, and forget its token. The token is forgotten even if Satellite can't be reached
+ */
+export async function restLogout(): Promise<void> {
+	try {
+		await logout({ client })
+	} finally {
+		setAuthToken(null)
+	}
+}
+
 export const SatelliteRestApi: SatelliteUiApi = {
 	includeApiEnable: false,
+	includeLogin: true,
+	getAuthStatus: async function (): Promise<ApiAuthStatus> {
+		const { data, error, response } = await getAuthStatus({ client })
+		if (error) throw toError(error, response)
+		return data
+	},
+	authAccounts: async function (): Promise<ApiAuthAccount[]> {
+		const { data, error, response } = await getAuthAccounts({ client })
+		if (error) throw toError(error, response)
+		return data
+	},
+	createAuthAccount: async function (account: ApiAuthAccountCreate): Promise<ApiAuthAccount> {
+		const { data, error, response } = await createAuthAccount({ client, body: account })
+		if (error) throw toError(error, response)
+		return data
+	},
+	updateAuthAccount: async function (username: string, changes: ApiAuthAccountUpdate): Promise<ApiAuthAccount> {
+		const { data, error, response } = await updateAuthAccount({ client, path: { username }, body: changes })
+		if (error) throw toError(error, response)
+		return data
+	},
+	deleteAuthAccount: async function (username: string): Promise<void> {
+		const { error, response } = await deleteAuthAccount({ client, path: { username } })
+		if (error) throw toError(error, response)
+	},
 	trustedServers: async function (): Promise<ApiTrustedServer[]> {
 		const { data, error, response } = await getTrustedServers({ client })
 		if (error) throw toError(error, response)
