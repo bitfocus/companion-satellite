@@ -31,7 +31,7 @@
 		"node": "^24.13"
 	},
 	"dependencies": {
-		"@companion-app/satellite-protocol": "portal:/home/julus/.t3/worktrees/companion/julian-eeb235fb-a6c19609ff16fe23/satellite-protocol",
+		"@companion-app/satellite-protocol": "^0.4.0",
 		"@companion-surface/host": "^1.5.0",
 		"@julusian/bonjour-service": "^1.6.0",
 		"@julusian/image-rs": "^2.5.0",

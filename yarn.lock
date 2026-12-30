@@ -400,13 +400,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@companion-app/satellite-protocol@portal:/home/julus/.t3/worktrees/companion/julian-eeb235fb-a6c19609ff16fe23/satellite-protocol::locator=satellite%40workspace%3Asatellite":
-  version: 0.0.0-use.local
-  resolution: "@companion-app/satellite-protocol@portal:/home/julus/.t3/worktrees/companion/julian-eeb235fb-a6c19609ff16fe23/satellite-protocol::locator=satellite%40workspace%3Asatellite"
+"@companion-app/satellite-protocol@npm:^0.4.0":
+  version: 0.4.0
+  resolution: "@companion-app/satellite-protocol@npm:0.4.0"
   dependencies:
     zod: "npm:^4.6.7"
+  checksum: 10c0/dda8de0f9adcb47514c06a5caef6a3969f8b38dbbd37d3272d7624cb2126a3b7cf22f04a856a63f7782ee7c24c5165ac219a751da84089e4ce56171ed724ee15
   languageName: node
-  linkType: soft
+  linkType: hard
 
 "@companion-surface/base@npm:~1.5.0":
   version: 1.5.0
@@ -8229,7 +8230,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "satellite@workspace:satellite"
   dependencies:
-    "@companion-app/satellite-protocol": "portal:/home/julus/.t3/worktrees/companion/julian-eeb235fb-a6c19609ff16fe23/satellite-protocol"
+    "@companion-app/satellite-protocol": "npm:^0.4.0"
     "@companion-surface/host": "npm:^1.5.0"
     "@julusian/bonjour-service": "npm:^1.6.0"
     "@julusian/image-rs": "npm:^2.5.0"
