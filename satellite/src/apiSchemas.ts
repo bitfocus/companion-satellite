@@ -6,23 +6,31 @@ import { z } from '@bitfocusas/api'
  * so the descriptions here are the documentation of the api
  */
 
-export const EncryptionErrorSchema = z.object({
-	code: z
-		.enum(['server-key-mismatch', 'no-common-protocol', 'encryption-unavailable', 'handshake-failed', 'rejected'])
-		.describe(
-			"server-key-mismatch: Companion's key does not match the pinned one. " +
-				"no-common-protocol: Companion requires encryption using protocols this Satellite doesn't support. " +
-				"encryption-unavailable: this Satellite requires encryption (or has pinned the server), but Companion doesn't offer it. " +
-				'handshake-failed: the encryption handshake failed. ' +
-				'rejected: Companion closed the connection straight after the handshake, which it does to a blocked client',
-		),
-	message: z.string().describe('A description of the error, for the log'),
-	expectedFingerprint: z.string().optional().describe('For server-key-mismatch, the pinned fingerprint'),
-	receivedFingerprint: z
-		.string()
-		.optional()
-		.describe('For server-key-mismatch, the fingerprint of the key Companion presented'),
-})
+export const EncryptionErrorSchema = z
+	.object({
+		code: z
+			.enum([
+				'server-key-mismatch',
+				'no-common-protocol',
+				'encryption-unavailable',
+				'handshake-failed',
+				'rejected',
+			])
+			.describe(
+				"server-key-mismatch: Companion's key does not match the pinned one. " +
+					"no-common-protocol: Companion requires encryption using protocols this Satellite doesn't support. " +
+					"encryption-unavailable: this Satellite requires encryption (or has pinned the server), but Companion doesn't offer it. " +
+					'handshake-failed: the encryption handshake failed. ' +
+					'rejected: Companion closed the connection straight after the handshake, which it does to a blocked client',
+			),
+		message: z.string().describe('A description of the error, for the log'),
+		expectedFingerprint: z.string().optional().describe('For server-key-mismatch, the pinned fingerprint'),
+		receivedFingerprint: z
+			.string()
+			.optional()
+			.describe('For server-key-mismatch, the fingerprint of the key Companion presented'),
+	})
+	.meta({ id: 'EncryptionError' })
 
 export const EncryptionStatusSchema = z
 	.object({
@@ -67,6 +75,7 @@ export const EncryptionStatusSchema = z
 	.describe(
 		'Encryption of the connection to Companion (Satellite API 1.18.0 and later). Its presence means this Satellite supports encryption',
 	)
+	.meta({ id: 'EncryptionStatus' })
 
 export const TrustedServerSchema = z
 	.object({
@@ -86,16 +95,19 @@ export const TrustedServerSchema = z
 			.describe('When an approved encrypted session with it was last established, in ms since the epoch'),
 	})
 	.describe('A Companion whose key is pinned')
+	.meta({ id: 'TrustedServer' })
 
-export const StatusResponseSchema = z.object({
-	connected: z.boolean().describe('Whether the client is connected to the Companion Satellite'),
-	companionVersion: z.string().nullable().describe('Version of the Companion Satellite'),
-	companionApiVersion: z.string().nullable().describe('API version of the Companion Satellite'),
-	companionUnsupportedApi: z
-		.boolean()
-		.describe('Whether the last successful Companion connection was with an unsupported API version'),
-	encryption: EncryptionStatusSchema,
-})
+export const StatusResponseSchema = z
+	.object({
+		connected: z.boolean().describe('Whether the client is connected to the Companion Satellite'),
+		companionVersion: z.string().nullable().describe('Version of the Companion Satellite'),
+		companionApiVersion: z.string().nullable().describe('API version of the Companion Satellite'),
+		companionUnsupportedApi: z
+			.boolean()
+			.describe('Whether the last successful Companion connection was with an unsupported API version'),
+		encryption: EncryptionStatusSchema,
+	})
+	.meta({ id: 'StatusResponse' })
 
 const protocolSchema = z.enum(['tcp', 'ws']).describe('Protocol to use for the connection')
 const hostSchema = z.string().describe('Address of the Companion server to connect to, for TCP protocol')
@@ -130,61 +142,65 @@ const pinnedServerFingerprintDescription =
 	"The fingerprint Companion's key must have, for the Companion address in this config. While set, the connection must be encrypted. " +
 	'Pins are kept per full address (see /trusted-servers), so changing the address shows the pin for the new one.'
 
-export const ConfigDataSchema = z.object({
-	protocol: protocolSchema,
-	host: hostSchema,
-	port: z.number().describe('Port number of the Companion server to connect to, for TCP protocol'),
-	wsAddress: wsAddressSchema,
+export const ConfigDataSchema = z
+	.object({
+		protocol: protocolSchema,
+		host: hostSchema,
+		port: z.number().describe('Port number of the Companion server to connect to, for TCP protocol'),
+		wsAddress: wsAddressSchema,
 
-	installationName: installationNameSchema,
-	mdnsEnabled: mdnsEnabledSchema,
+		installationName: installationNameSchema,
+		mdnsEnabled: mdnsEnabledSchema,
 
-	detailedUsageEnabled: detailedUsageEnabledSchema,
+		detailedUsageEnabled: detailedUsageEnabledSchema,
 
-	bitmapCacheSize: bitmapCacheSizeSchema,
+		bitmapCacheSize: bitmapCacheSizeSchema,
 
-	httpEnabled: z.boolean().describe('Enable the HTTP api. This is readonly in the HTTP api'),
-	httpPort: z.number().describe('Port number of the HTTP api. This is readonly in the HTTP api'),
-	httpAllowAnyHost: httpAllowAnyHostSchema,
+		httpEnabled: z.boolean().describe('Enable the HTTP api. This is readonly in the HTTP api'),
+		httpPort: z.number().describe('Port number of the HTTP api. This is readonly in the HTTP api'),
+		httpAllowAnyHost: httpAllowAnyHostSchema,
 
-	encryptionRequired: encryptionRequiredSchema,
-	pinServerKeyOnFirstUse: pinServerKeyOnFirstUseSchema,
-	pinnedServerFingerprint: z.string().nullable().describe(pinnedServerFingerprintDescription),
-})
+		encryptionRequired: encryptionRequiredSchema,
+		pinServerKeyOnFirstUse: pinServerKeyOnFirstUseSchema,
+		pinnedServerFingerprint: z.string().nullable().describe(pinnedServerFingerprintDescription),
+	})
+	.meta({ id: 'ConfigData' })
 
-export const ConfigDataUpdateSchema = z.object({
-	protocol: protocolSchema.optional(),
-	host: hostSchema.optional(),
-	port: z
-		.number()
-		.int()
-		.min(1)
-		.max(65535)
-		.optional()
-		.describe('Port number of the Companion server to connect to, for TCP protocol'),
-	wsAddress: wsAddressSchema.optional(),
+export const ConfigDataUpdateSchema = z
+	.object({
+		protocol: protocolSchema.optional(),
+		host: hostSchema.optional(),
+		port: z
+			.number()
+			.int()
+			.min(1)
+			.max(65535)
+			.optional()
+			.describe('Port number of the Companion server to connect to, for TCP protocol'),
+		wsAddress: wsAddressSchema.optional(),
 
-	installationName: installationNameSchema.optional(),
-	mdnsEnabled: mdnsEnabledSchema.optional(),
+		installationName: installationNameSchema.optional(),
+		mdnsEnabled: mdnsEnabledSchema.optional(),
 
-	detailedUsageEnabled: detailedUsageEnabledSchema.optional(),
+		detailedUsageEnabled: detailedUsageEnabledSchema.optional(),
 
-	bitmapCacheSize: bitmapCacheSizeSchema.optional(),
+		bitmapCacheSize: bitmapCacheSizeSchema.optional(),
 
-	httpAllowAnyHost: httpAllowAnyHostSchema.optional(),
+		httpAllowAnyHost: httpAllowAnyHostSchema.optional(),
 
-	encryptionRequired: encryptionRequiredSchema.optional(),
-	pinServerKeyOnFirstUse: pinServerKeyOnFirstUseSchema.optional(),
-	pinnedServerFingerprint: z
-		.string()
-		.nullable()
-		.optional()
-		.describe(
-			pinnedServerFingerprintDescription +
-				' It applies to the address in the same update if there is one, and null or an empty string removes it. ' +
-				'Accepted in either case, with or without the `:` separators',
-		),
-})
+		encryptionRequired: encryptionRequiredSchema.optional(),
+		pinServerKeyOnFirstUse: pinServerKeyOnFirstUseSchema.optional(),
+		pinnedServerFingerprint: z
+			.string()
+			.nullable()
+			.optional()
+			.describe(
+				pinnedServerFingerprintDescription +
+					' It applies to the address in the same update if there is one, and null or an empty string removes it. ' +
+					'Accepted in either case, with or without the `:` separators',
+			),
+	})
+	.meta({ id: 'ConfigDataUpdate' })
 
 const updateInfoMessageFields = {
 	message: z.string().describe('Message to show to the user'),
@@ -200,6 +216,7 @@ export const UpdateInfoUpdateSchema = z
 		dismissed: z.boolean().describe('Whether the user has dismissed the notice for this version'),
 	})
 	.describe('A newer version is available')
+	.meta({ id: 'UpdateInfoUpdate' })
 
 export const UpdateInfoNoticeSchema = z
 	.object({
@@ -209,26 +226,35 @@ export const UpdateInfoNoticeSchema = z
 	.describe(
 		'A notice which is not about an available update. beta: this is a beta build. info: anything else, eg the version could not be checked',
 	)
+	.meta({ id: 'UpdateInfoNotice' })
 
-export const UpdateInfoSchema = z.discriminatedUnion('type', [UpdateInfoUpdateSchema, UpdateInfoNoticeSchema])
+export const UpdateInfoSchema = z
+	.discriminatedUnion('type', [UpdateInfoUpdateSchema, UpdateInfoNoticeSchema])
+	.meta({ id: 'UpdateInfo' })
 
-export const UpdateInfoResponseSchema = z.object({
-	info: UpdateInfoSchema.nullable().describe('The latest update message, or null if there is nothing to show'),
-})
+export const UpdateInfoResponseSchema = z
+	.object({
+		info: UpdateInfoSchema.nullable().describe('The latest update message, or null if there is nothing to show'),
+	})
+	.meta({ id: 'UpdateInfoResponse' })
 
-export const SurfaceInfoSchema = z.object({
-	surfaceId: z.string().describe('ID of the surface'),
-	productName: z.string().describe('Product Name of the surface'),
-	pluginId: z.string().describe('Plugin ID of the surface'),
-	pluginName: z.string().describe('Plugin name of the surface'),
-})
+export const SurfaceInfoSchema = z
+	.object({
+		surfaceId: z.string().describe('ID of the surface'),
+		productName: z.string().describe('Product Name of the surface'),
+		pluginId: z.string().describe('Plugin ID of the surface'),
+		pluginName: z.string().describe('Plugin name of the surface'),
+	})
+	.meta({ id: 'SurfaceInfo' })
 
-export const SurfacePluginInfoSchema = z.object({
-	pluginId: z.string().describe('Plugin ID of the surface'),
-	pluginName: z.string().describe('Plugin name of the surface'),
-	version: z.string().describe('Version of the plugin'),
-	pluginComment: z.array(z.string()).optional().describe('Comment about the plugin'),
-})
+export const SurfacePluginInfoSchema = z
+	.object({
+		pluginId: z.string().describe('Plugin ID of the surface'),
+		pluginName: z.string().describe('Plugin name of the surface'),
+		version: z.string().describe('Version of the plugin'),
+		pluginComment: z.array(z.string()).optional().describe('Comment about the plugin'),
+	})
+	.meta({ id: 'SurfacePluginInfo' })
 
 export const SurfacePluginsEnabledSchema = z
 	.record(z.string(), z.boolean())

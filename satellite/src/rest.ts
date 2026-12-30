@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance, type onSendAsyncHookHandler } from 'fastify'
+import Fastify, { type FastifyInstance } from 'fastify'
 import fastifyStatic from '@fastify/static'
 import { APIServer, ErrorResponseSchema, ValidationError, z } from '@bitfocusas/api'
 import type { CompanionSatelliteClient } from './client/client.js'
@@ -79,25 +79,6 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
 		void parseJson(request, body as string, done)
 	})
 
-	// The docs are served over plain http, so asking the browser to upgrade their scripts and styles to https stops them
-	// loading from anywhere other than localhost. swagger-ui sets the header in its own onSend hook, so this is added to
-	// each of its routes, as those hooks run last
-	const allowInsecureDocs: onSendAsyncHookHandler = async (_request, reply, payload) => {
-		const csp = reply.getHeader('content-security-policy')
-		if (typeof csp === 'string') {
-			reply.header('content-security-policy', csp.replace(/\s*upgrade-insecure-requests;?/, ''))
-		}
-		return payload
-	}
-	app.addHook('onRoute', (route) => {
-		if (route.url === '/docs' || route.url.startsWith('/docs/')) {
-			route.onSend = [
-				...(Array.isArray(route.onSend) ? route.onSend : route.onSend ? [route.onSend] : []),
-				allowInsecureDocs,
-			]
-		}
-	})
-
 	app.addHook('onError', async (request, _reply, error) => {
 		if (!error.statusCode || error.statusCode >= 500) {
 			logger.error(`${request.method} ${request.url} failed: ${error.message}`)
@@ -110,6 +91,8 @@ export function createRestApp(deps: RestServerDeps, webRoot: string | null): Fas
 		// The api relies on browsers keeping other websites away from it, which CORS headers would undo
 		corsOrigin: false,
 		metricsEnabled: false,
+		// The api is described by openapi.yaml, so there's no need to serve its docs too
+		docsEnabled: false,
 		// The web ui polls a few endpoints every few seconds, so this only stops something runaway
 		rateLimitMax: 1000,
 		rateLimitWindow: '1 minute',

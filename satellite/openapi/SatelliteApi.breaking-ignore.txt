@@ -19,4 +19,4 @@ POST /config the `port` request property `type` changed from `number` to `intege
 POST /surfaces/plugins/enabled added 'propertyNames' constraint to the request body
 
 # The same nullable update info, written as `anyOf` with null rather than `nullable`
-GET /update-info added `subschema #1, subschema #2` to the `info` response property `anyOf` list for the response status `200`
+GET /update-info added `#/components/schemas/UpdateInfo, subschema #2` to the `info` response property `anyOf` list for the response status `200`

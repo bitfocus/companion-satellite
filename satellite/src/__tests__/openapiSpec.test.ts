@@ -57,7 +57,7 @@ describe('openapi spec', () => {
 	it('reports a breaking change', async () => {
 		// Check the comparison can fail, by removing a field which clients rely on
 		const broken = structuredClone(generated)
-		delete broken.paths['/config'].get.responses['200'].content['application/json'].schema.properties.host
+		delete broken.components.schemas.ConfigData.properties.host
 		const brokenPath = path.join(tmpDir, 'broken.yaml')
 		fs.writeFileSync(brokenPath, stringify(broken))
 

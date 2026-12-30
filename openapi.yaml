@@ -7,6 +7,422 @@ info:
 
     Requests made by a browser are refused with a 403 status when they come from another website (code CROSS_ORIGIN), or when Satellite was opened through a hostname which is not one of its own (code HOST_NOT_ALLOWED, see httpAllowAnyHost).
   version: 0.2.0
+components:
+  schemas:
+    StatusResponse:
+      type: object
+      properties:
+        connected:
+          type: boolean
+          description: Whether the client is connected to the Companion Satellite
+        companionVersion:
+          description: Version of the Companion Satellite
+          type:
+            - string
+            - 'null'
+        companionApiVersion:
+          description: API version of the Companion Satellite
+          type:
+            - string
+            - 'null'
+        companionUnsupportedApi:
+          type: boolean
+          description: Whether the last successful Companion connection was with an unsupported API version
+        encryption:
+          $ref: '#/components/schemas/EncryptionStatus'
+      required:
+        - connected
+        - companionVersion
+        - companionApiVersion
+        - companionUnsupportedApi
+        - encryption
+      additionalProperties: false
+    EncryptionStatus:
+      type: object
+      properties:
+        protocols:
+          type: array
+          items:
+            type: string
+          description: The Noise protocols this Satellite supports, most preferred first
+        clientPublicKey:
+          type: string
+          description: The static public key which identifies this Satellite to Companion, as hex. Companion knows an encrypted client as `key:<this value>`
+        clientFingerprint:
+          type: string
+          description: The fingerprint of clientPublicKey, as shown to users (SHA-256, uppercase hex pairs separated by `:`)
+        state:
+          type: string
+          enum:
+            - disconnected
+            - negotiating
+            - plaintext
+            - encrypted
+          description: Whether the current connection is encrypted
+        serverEncryptionOptions:
+          anyOf:
+            - type: array
+              items:
+                type: string
+            - type: 'null'
+          description: The ENCRYPTION list Companion offered on this connection. Null when Companion sent none (it does not support encryption), or it is not known yet
+        serverFingerprint:
+          description: The fingerprint of Companion's key, from the most recent encryption handshake
+          type:
+            - string
+            - 'null'
+        pinnedServerFingerprint:
+          description: The fingerprint pinned for the Companion currently connected to, if any
+          type:
+            - string
+            - 'null'
+        approved:
+          description: Whether Companion has approved this Satellite. Null when not known, or for an unencrypted connection
+          type:
+            - boolean
+            - 'null'
+        error:
+          anyOf:
+            - $ref: '#/components/schemas/EncryptionError'
+            - type: 'null'
+          description: Why the last connection was refused for a security reason. Cleared once a connection succeeds
+      required:
+        - protocols
+        - clientPublicKey
+        - clientFingerprint
+        - state
+        - serverEncryptionOptions
+        - serverFingerprint
+        - pinnedServerFingerprint
+        - approved
+        - error
+      additionalProperties: false
+      description: Encryption of the connection to Companion (Satellite API 1.18.0 and later). Its presence means this Satellite supports encryption
+    EncryptionError:
+      type: object
+      properties:
+        code:
+          type: string
+          enum:
+            - server-key-mismatch
+            - no-common-protocol
+            - encryption-unavailable
+            - handshake-failed
+            - rejected
+          description: "server-key-mismatch: Companion's key does not match the pinned one. no-common-protocol: Companion requires encryption using protocols this Satellite doesn't support. encryption-unavailable: this Satellite requires encryption (or has pinned the server), but Companion doesn't offer it. handshake-failed: the encryption handshake failed. rejected: Companion closed the connection straight after the handshake, which it does to a blocked client"
+        message:
+          type: string
+          description: A description of the error, for the log
+        expectedFingerprint:
+          description: For server-key-mismatch, the pinned fingerprint
+          type: string
+        receivedFingerprint:
+          description: For server-key-mismatch, the fingerprint of the key Companion presented
+          type: string
+      required:
+        - code
+        - message
+      additionalProperties: false
+    ErrorResponse:
+      type: object
+      properties:
+        statusCode:
+          type: integer
+          minimum: -9007199254740991
+          maximum: 9007199254740991
+          description: HTTP status code
+        code:
+          description: Error code
+          type: string
+        error:
+          type: string
+          description: Error name
+        message:
+          type: string
+          description: Error message
+        details:
+          description: Per-field validation errors
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                description: Location of the invalid value, e.g. body.email
+              message:
+                type: string
+                description: What is wrong with the value
+            required:
+              - field
+              - message
+            additionalProperties: false
+      required:
+        - statusCode
+        - error
+        - message
+      additionalProperties: false
+    SurfaceInfo:
+      type: object
+      properties:
+        surfaceId:
+          type: string
+          description: ID of the surface
+        productName:
+          type: string
+          description: Product Name of the surface
+        pluginId:
+          type: string
+          description: Plugin ID of the surface
+        pluginName:
+          type: string
+          description: Plugin name of the surface
+      required:
+        - surfaceId
+        - productName
+        - pluginId
+        - pluginName
+      additionalProperties: false
+    SurfacePluginInfo:
+      type: object
+      properties:
+        pluginId:
+          type: string
+          description: Plugin ID of the surface
+        pluginName:
+          type: string
+          description: Plugin name of the surface
+        version:
+          type: string
+          description: Version of the plugin
+        pluginComment:
+          description: Comment about the plugin
+          type: array
+          items:
+            type: string
+      required:
+        - pluginId
+        - pluginName
+        - version
+      additionalProperties: false
+    ConfigData:
+      type: object
+      properties:
+        protocol:
+          type: string
+          enum:
+            - tcp
+            - ws
+          description: Protocol to use for the connection
+        host:
+          type: string
+          description: Address of the Companion server to connect to, for TCP protocol
+        port:
+          type: number
+          description: Port number of the Companion server to connect to, for TCP protocol
+        wsAddress:
+          type: string
+          description: Address of the Companion server to connect to, for WS protocol
+        installationName:
+          type: string
+          description: Name of the installation, reported in the mDNS announcement
+        mdnsEnabled:
+          type: boolean
+          description: Enable mDNS announcement to allow automatic discovery of the Companion Satellite
+        detailedUsageEnabled:
+          type: boolean
+          description: Enable reporting of detailed usage statistics
+        bitmapCacheSize:
+          type: string
+          enum:
+            - off
+            - low
+            - medium
+            - high
+          description: Size of the cache of button bitmaps, so that Companion only has to send each one once. The cache grows with the number and resolution of the buttons on the connected surfaces
+        httpEnabled:
+          type: boolean
+          description: Enable the HTTP api. This is readonly in the HTTP api
+        httpPort:
+          type: number
+          description: Port number of the HTTP api. This is readonly in the HTTP api
+        httpAllowAnyHost:
+          type: boolean
+          description: Allow the HTTP api to be used through any hostname, rather than only the IP addresses and names of this machine. Leaving this off protects against websites changing the config using DNS rebinding
+        encryptionRequired:
+          type: boolean
+          description: Never connect to Companion unencrypted, even when it allows that. Connecting to a Companion without encryption support then fails
+        pinServerKeyOnFirstUse:
+          type: boolean
+          description: Remember the key of each Companion on the first approved encrypted connection to it, and refuse a different key after that
+        pinnedServerFingerprint:
+          description: The fingerprint Companion's key must have, for the Companion address in this config. While set, the connection must be encrypted. Pins are kept per full address (see /trusted-servers), so changing the address shows the pin for the new one.
+          type:
+            - string
+            - 'null'
+      required:
+        - protocol
+        - host
+        - port
+        - wsAddress
+        - installationName
+        - mdnsEnabled
+        - detailedUsageEnabled
+        - bitmapCacheSize
+        - httpEnabled
+        - httpPort
+        - httpAllowAnyHost
+        - encryptionRequired
+        - pinServerKeyOnFirstUse
+        - pinnedServerFingerprint
+      additionalProperties: false
+    ConfigDataUpdate:
+      type: object
+      properties:
+        protocol:
+          type: string
+          enum:
+            - tcp
+            - ws
+          description: Protocol to use for the connection
+        host:
+          type: string
+          description: Address of the Companion server to connect to, for TCP protocol
+        port:
+          description: Port number of the Companion server to connect to, for TCP protocol
+          type: integer
+          minimum: 1
+          maximum: 65535
+        wsAddress:
+          type: string
+          description: Address of the Companion server to connect to, for WS protocol
+        installationName:
+          type: string
+          description: Name of the installation, reported in the mDNS announcement
+        mdnsEnabled:
+          type: boolean
+          description: Enable mDNS announcement to allow automatic discovery of the Companion Satellite
+        detailedUsageEnabled:
+          type: boolean
+          description: Enable reporting of detailed usage statistics
+        bitmapCacheSize:
+          type: string
+          enum:
+            - off
+            - low
+            - medium
+            - high
+          description: Size of the cache of button bitmaps, so that Companion only has to send each one once. The cache grows with the number and resolution of the buttons on the connected surfaces
+        httpAllowAnyHost:
+          type: boolean
+          description: Allow the HTTP api to be used through any hostname, rather than only the IP addresses and names of this machine. Leaving this off protects against websites changing the config using DNS rebinding
+        encryptionRequired:
+          type: boolean
+          description: Never connect to Companion unencrypted, even when it allows that. Connecting to a Companion without encryption support then fails
+        pinServerKeyOnFirstUse:
+          type: boolean
+          description: Remember the key of each Companion on the first approved encrypted connection to it, and refuse a different key after that
+        pinnedServerFingerprint:
+          description: The fingerprint Companion's key must have, for the Companion address in this config. While set, the connection must be encrypted. Pins are kept per full address (see /trusted-servers), so changing the address shows the pin for the new one. It applies to the address in the same update if there is one, and null or an empty string removes it. Accepted in either case, with or without the `:` separators
+          type:
+            - string
+            - 'null'
+      additionalProperties: false
+    TrustedServer:
+      type: object
+      properties:
+        address:
+          type: string
+          description: The full address the key is pinned for, eg `tcp://companion.local:16622` or `ws://proxy.local/companion-a`. TCP and WebSocket to the same Companion are pinned separately
+        fingerprint:
+          type: string
+          description: The fingerprint its key must have
+        source:
+          type: string
+          enum:
+            - manual
+            - first-use
+          description: Whether it was pinned by the user or the api, or on the first approved connection
+        addedAt:
+          type: number
+          description: When it was pinned, in ms since the epoch
+        lastConnectedAt:
+          description: When an approved encrypted session with it was last established, in ms since the epoch
+          type:
+            - number
+            - 'null'
+      required:
+        - address
+        - fingerprint
+        - source
+        - addedAt
+        - lastConnectedAt
+      additionalProperties: false
+      description: A Companion whose key is pinned
+    UpdateInfoResponse:
+      type: object
+      properties:
+        info:
+          anyOf:
+            - $ref: '#/components/schemas/UpdateInfo'
+            - type: 'null'
+          description: The latest update message, or null if there is nothing to show
+      required:
+        - info
+      additionalProperties: false
+    UpdateInfo:
+      oneOf:
+        - $ref: '#/components/schemas/UpdateInfoUpdate'
+        - $ref: '#/components/schemas/UpdateInfoNotice'
+    UpdateInfoUpdate:
+      type: object
+      properties:
+        type:
+          type: string
+          const: update
+        version:
+          type: string
+          description: The version which is available
+        message:
+          type: string
+          description: Message to show to the user
+        message2:
+          description: Additional message to show to the user
+          type: string
+        link:
+          description: Download URL
+          type: string
+        dismissed:
+          type: boolean
+          description: Whether the user has dismissed the notice for this version
+      required:
+        - type
+        - version
+        - message
+        - dismissed
+      additionalProperties: false
+      description: A newer version is available
+    UpdateInfoNotice:
+      type: object
+      properties:
+        type:
+          type: string
+          enum:
+            - beta
+            - info
+        message:
+          type: string
+          description: Message to show to the user
+        message2:
+          description: Additional message to show to the user
+          type: string
+        link:
+          description: Download URL
+          type: string
+      required:
+        - type
+        - message
+      additionalProperties: false
+      description: 'A notice which is not about an available update. beta: this is a beta build. info: anything else, eg the version could not be checked'
 paths:
   /status:
     get:
@@ -18,201 +434,19 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  connected:
-                    type: boolean
-                    description: Whether the client is connected to the Companion Satellite
-                  companionVersion:
-                    description: Version of the Companion Satellite
-                    type:
-                      - string
-                      - 'null'
-                  companionApiVersion:
-                    description: API version of the Companion Satellite
-                    type:
-                      - string
-                      - 'null'
-                  companionUnsupportedApi:
-                    type: boolean
-                    description: Whether the last successful Companion connection was with an unsupported API version
-                  encryption:
-                    type: object
-                    properties:
-                      protocols:
-                        type: array
-                        items:
-                          type: string
-                        description: The Noise protocols this Satellite supports, most preferred first
-                      clientPublicKey:
-                        type: string
-                        description: The static public key which identifies this Satellite to Companion, as hex. Companion knows an encrypted client as `key:<this value>`
-                      clientFingerprint:
-                        type: string
-                        description: The fingerprint of clientPublicKey, as shown to users (SHA-256, uppercase hex pairs separated by `:`)
-                      state:
-                        type: string
-                        enum:
-                          - disconnected
-                          - negotiating
-                          - plaintext
-                          - encrypted
-                        description: Whether the current connection is encrypted
-                      serverEncryptionOptions:
-                        anyOf:
-                          - type: array
-                            items:
-                              type: string
-                          - type: 'null'
-                        description: The ENCRYPTION list Companion offered on this connection. Null when Companion sent none (it does not support encryption), or it is not known yet
-                      serverFingerprint:
-                        description: The fingerprint of Companion's key, from the most recent encryption handshake
-                        type:
-                          - string
-                          - 'null'
-                      pinnedServerFingerprint:
-                        description: The fingerprint pinned for the Companion currently connected to, if any
-                        type:
-                          - string
-                          - 'null'
-                      approved:
-                        description: Whether Companion has approved this Satellite. Null when not known, or for an unencrypted connection
-                        type:
-                          - boolean
-                          - 'null'
-                      error:
-                        anyOf:
-                          - type: object
-                            properties:
-                              code:
-                                type: string
-                                enum:
-                                  - server-key-mismatch
-                                  - no-common-protocol
-                                  - encryption-unavailable
-                                  - handshake-failed
-                                  - rejected
-                                description: "server-key-mismatch: Companion's key does not match the pinned one. no-common-protocol: Companion requires encryption using protocols this Satellite doesn't support. encryption-unavailable: this Satellite requires encryption (or has pinned the server), but Companion doesn't offer it. handshake-failed: the encryption handshake failed. rejected: Companion closed the connection straight after the handshake, which it does to a blocked client"
-                              message:
-                                type: string
-                                description: A description of the error, for the log
-                              expectedFingerprint:
-                                description: For server-key-mismatch, the pinned fingerprint
-                                type: string
-                              receivedFingerprint:
-                                description: For server-key-mismatch, the fingerprint of the key Companion presented
-                                type: string
-                            required:
-                              - code
-                              - message
-                            additionalProperties: false
-                          - type: 'null'
-                        description: Why the last connection was refused for a security reason. Cleared once a connection succeeds
-                    required:
-                      - protocols
-                      - clientPublicKey
-                      - clientFingerprint
-                      - state
-                      - serverEncryptionOptions
-                      - serverFingerprint
-                      - pinnedServerFingerprint
-                      - approved
-                      - error
-                    additionalProperties: false
-                    description: Encryption of the connection to Companion (Satellite API 1.18.0 and later). Its presence means this Satellite supports encryption
-                required:
-                  - connected
-                  - companionVersion
-                  - companionApiVersion
-                  - companionUnsupportedApi
-                  - encryption
-                additionalProperties: false
+                $ref: '#/components/schemas/StatusResponse'
         '400':
           description: Validation error
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Validation error
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: Internal server error
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Internal server error
+                $ref: '#/components/schemas/ErrorResponse'
   /surfaces:
     get:
       operationId: getConnectedSurfaces
@@ -225,112 +459,19 @@ paths:
               schema:
                 type: array
                 items:
-                  type: object
-                  properties:
-                    surfaceId:
-                      type: string
-                      description: ID of the surface
-                    productName:
-                      type: string
-                      description: Product Name of the surface
-                    pluginId:
-                      type: string
-                      description: Plugin ID of the surface
-                    pluginName:
-                      type: string
-                      description: Plugin name of the surface
-                  required:
-                    - surfaceId
-                    - productName
-                    - pluginId
-                    - pluginName
-                  additionalProperties: false
+                  $ref: '#/components/schemas/SurfaceInfo'
         '400':
           description: Validation error
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Validation error
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: Internal server error
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Internal server error
+                $ref: '#/components/schemas/ErrorResponse'
   /surfaces/rescan:
     post:
       operationId: postSurfaceesScan
@@ -346,87 +487,13 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Validation error
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: Internal server error
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Internal server error
+                $ref: '#/components/schemas/ErrorResponse'
   /surfaces/plugins/installed:
     get:
       operationId: getSurfacePluginsInstalled
@@ -439,113 +506,19 @@ paths:
               schema:
                 type: array
                 items:
-                  type: object
-                  properties:
-                    pluginId:
-                      type: string
-                      description: Plugin ID of the surface
-                    pluginName:
-                      type: string
-                      description: Plugin name of the surface
-                    version:
-                      type: string
-                      description: Version of the plugin
-                    pluginComment:
-                      description: Comment about the plugin
-                      type: array
-                      items:
-                        type: string
-                  required:
-                    - pluginId
-                    - pluginName
-                    - version
-                  additionalProperties: false
+                  $ref: '#/components/schemas/SurfacePluginInfo'
         '400':
           description: Validation error
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Validation error
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: Internal server error
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Internal server error
+                $ref: '#/components/schemas/ErrorResponse'
   /surfaces/plugins/enabled:
     get:
       operationId: getSurfacePluginsEnabled
@@ -567,87 +540,13 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Validation error
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: Internal server error
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Internal server error
+                $ref: '#/components/schemas/ErrorResponse'
     post:
       operationId: updateSurfacePluginsEnabled
       summary: Update enabled status of surface plugins
@@ -680,87 +579,13 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Validation error
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: Internal server error
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Internal server error
+                $ref: '#/components/schemas/ErrorResponse'
   /config:
     get:
       operationId: getConfig
@@ -771,162 +596,19 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  protocol:
-                    type: string
-                    enum:
-                      - tcp
-                      - ws
-                    description: Protocol to use for the connection
-                  host:
-                    type: string
-                    description: Address of the Companion server to connect to, for TCP protocol
-                  port:
-                    type: number
-                    description: Port number of the Companion server to connect to, for TCP protocol
-                  wsAddress:
-                    type: string
-                    description: Address of the Companion server to connect to, for WS protocol
-                  installationName:
-                    type: string
-                    description: Name of the installation, reported in the mDNS announcement
-                  mdnsEnabled:
-                    type: boolean
-                    description: Enable mDNS announcement to allow automatic discovery of the Companion Satellite
-                  detailedUsageEnabled:
-                    type: boolean
-                    description: Enable reporting of detailed usage statistics
-                  bitmapCacheSize:
-                    type: string
-                    enum:
-                      - off
-                      - low
-                      - medium
-                      - high
-                    description: Size of the cache of button bitmaps, so that Companion only has to send each one once. The cache grows with the number and resolution of the buttons on the connected surfaces
-                  httpEnabled:
-                    type: boolean
-                    description: Enable the HTTP api. This is readonly in the HTTP api
-                  httpPort:
-                    type: number
-                    description: Port number of the HTTP api. This is readonly in the HTTP api
-                  httpAllowAnyHost:
-                    type: boolean
-                    description: Allow the HTTP api to be used through any hostname, rather than only the IP addresses and names of this machine. Leaving this off protects against websites changing the config using DNS rebinding
-                  encryptionRequired:
-                    type: boolean
-                    description: Never connect to Companion unencrypted, even when it allows that. Connecting to a Companion without encryption support then fails
-                  pinServerKeyOnFirstUse:
-                    type: boolean
-                    description: Remember the key of each Companion on the first approved encrypted connection to it, and refuse a different key after that
-                  pinnedServerFingerprint:
-                    description: The fingerprint Companion's key must have, for the Companion address in this config. While set, the connection must be encrypted. Pins are kept per full address (see /trusted-servers), so changing the address shows the pin for the new one.
-                    type:
-                      - string
-                      - 'null'
-                required:
-                  - protocol
-                  - host
-                  - port
-                  - wsAddress
-                  - installationName
-                  - mdnsEnabled
-                  - detailedUsageEnabled
-                  - bitmapCacheSize
-                  - httpEnabled
-                  - httpPort
-                  - httpAllowAnyHost
-                  - encryptionRequired
-                  - pinServerKeyOnFirstUse
-                  - pinnedServerFingerprint
-                additionalProperties: false
+                $ref: '#/components/schemas/ConfigData'
         '400':
           description: Validation error
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Validation error
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: Internal server error
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Internal server error
+                $ref: '#/components/schemas/ErrorResponse'
     post:
       operationId: updateConfig
       summary: Update current configuration
@@ -936,219 +618,26 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                protocol:
-                  type: string
-                  enum:
-                    - tcp
-                    - ws
-                  description: Protocol to use for the connection
-                host:
-                  type: string
-                  description: Address of the Companion server to connect to, for TCP protocol
-                port:
-                  description: Port number of the Companion server to connect to, for TCP protocol
-                  type: integer
-                  minimum: 1
-                  maximum: 65535
-                wsAddress:
-                  type: string
-                  description: Address of the Companion server to connect to, for WS protocol
-                installationName:
-                  type: string
-                  description: Name of the installation, reported in the mDNS announcement
-                mdnsEnabled:
-                  type: boolean
-                  description: Enable mDNS announcement to allow automatic discovery of the Companion Satellite
-                detailedUsageEnabled:
-                  type: boolean
-                  description: Enable reporting of detailed usage statistics
-                bitmapCacheSize:
-                  type: string
-                  enum:
-                    - off
-                    - low
-                    - medium
-                    - high
-                  description: Size of the cache of button bitmaps, so that Companion only has to send each one once. The cache grows with the number and resolution of the buttons on the connected surfaces
-                httpAllowAnyHost:
-                  type: boolean
-                  description: Allow the HTTP api to be used through any hostname, rather than only the IP addresses and names of this machine. Leaving this off protects against websites changing the config using DNS rebinding
-                encryptionRequired:
-                  type: boolean
-                  description: Never connect to Companion unencrypted, even when it allows that. Connecting to a Companion without encryption support then fails
-                pinServerKeyOnFirstUse:
-                  type: boolean
-                  description: Remember the key of each Companion on the first approved encrypted connection to it, and refuse a different key after that
-                pinnedServerFingerprint:
-                  description: The fingerprint Companion's key must have, for the Companion address in this config. While set, the connection must be encrypted. Pins are kept per full address (see /trusted-servers), so changing the address shows the pin for the new one. It applies to the address in the same update if there is one, and null or an empty string removes it. Accepted in either case, with or without the `:` separators
-                  type:
-                    - string
-                    - 'null'
-              additionalProperties: false
+              $ref: '#/components/schemas/ConfigDataUpdate'
       responses:
         '200':
           description: Default Response
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  protocol:
-                    type: string
-                    enum:
-                      - tcp
-                      - ws
-                    description: Protocol to use for the connection
-                  host:
-                    type: string
-                    description: Address of the Companion server to connect to, for TCP protocol
-                  port:
-                    type: number
-                    description: Port number of the Companion server to connect to, for TCP protocol
-                  wsAddress:
-                    type: string
-                    description: Address of the Companion server to connect to, for WS protocol
-                  installationName:
-                    type: string
-                    description: Name of the installation, reported in the mDNS announcement
-                  mdnsEnabled:
-                    type: boolean
-                    description: Enable mDNS announcement to allow automatic discovery of the Companion Satellite
-                  detailedUsageEnabled:
-                    type: boolean
-                    description: Enable reporting of detailed usage statistics
-                  bitmapCacheSize:
-                    type: string
-                    enum:
-                      - off
-                      - low
-                      - medium
-                      - high
-                    description: Size of the cache of button bitmaps, so that Companion only has to send each one once. The cache grows with the number and resolution of the buttons on the connected surfaces
-                  httpEnabled:
-                    type: boolean
-                    description: Enable the HTTP api. This is readonly in the HTTP api
-                  httpPort:
-                    type: number
-                    description: Port number of the HTTP api. This is readonly in the HTTP api
-                  httpAllowAnyHost:
-                    type: boolean
-                    description: Allow the HTTP api to be used through any hostname, rather than only the IP addresses and names of this machine. Leaving this off protects against websites changing the config using DNS rebinding
-                  encryptionRequired:
-                    type: boolean
-                    description: Never connect to Companion unencrypted, even when it allows that. Connecting to a Companion without encryption support then fails
-                  pinServerKeyOnFirstUse:
-                    type: boolean
-                    description: Remember the key of each Companion on the first approved encrypted connection to it, and refuse a different key after that
-                  pinnedServerFingerprint:
-                    description: The fingerprint Companion's key must have, for the Companion address in this config. While set, the connection must be encrypted. Pins are kept per full address (see /trusted-servers), so changing the address shows the pin for the new one.
-                    type:
-                      - string
-                      - 'null'
-                required:
-                  - protocol
-                  - host
-                  - port
-                  - wsAddress
-                  - installationName
-                  - mdnsEnabled
-                  - detailedUsageEnabled
-                  - bitmapCacheSize
-                  - httpEnabled
-                  - httpPort
-                  - httpAllowAnyHost
-                  - encryptionRequired
-                  - pinServerKeyOnFirstUse
-                  - pinnedServerFingerprint
-                additionalProperties: false
+                $ref: '#/components/schemas/ConfigData'
         '400':
           description: Validation error
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Validation error
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: Internal server error
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Internal server error
+                $ref: '#/components/schemas/ErrorResponse'
   /trusted-servers:
     get:
       operationId: getTrustedServers
@@ -1162,122 +651,19 @@ paths:
               schema:
                 type: array
                 items:
-                  type: object
-                  properties:
-                    address:
-                      type: string
-                      description: The full address the key is pinned for, eg `tcp://companion.local:16622` or `ws://proxy.local/companion-a`. TCP and WebSocket to the same Companion are pinned separately
-                    fingerprint:
-                      type: string
-                      description: The fingerprint its key must have
-                    source:
-                      type: string
-                      enum:
-                        - manual
-                        - first-use
-                      description: Whether it was pinned by the user or the api, or on the first approved connection
-                    addedAt:
-                      type: number
-                      description: When it was pinned, in ms since the epoch
-                    lastConnectedAt:
-                      description: When an approved encrypted session with it was last established, in ms since the epoch
-                      type:
-                        - number
-                        - 'null'
-                  required:
-                    - address
-                    - fingerprint
-                    - source
-                    - addedAt
-                    - lastConnectedAt
-                  additionalProperties: false
-                  description: A Companion whose key is pinned
+                  $ref: '#/components/schemas/TrustedServer'
         '400':
           description: Validation error
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Validation error
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: Internal server error
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Internal server error
+                $ref: '#/components/schemas/ErrorResponse'
     delete:
       operationId: removeTrustedServer
       summary: Forget the pinned key of a Companion
@@ -1300,85 +686,13 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
+                $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Default Response
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
+                $ref: '#/components/schemas/ErrorResponse'
   /update-info:
     get:
       operationId: getUpdateInfo
@@ -1389,151 +703,19 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  info:
-                    anyOf:
-                      - oneOf:
-                          - type: object
-                            properties:
-                              type:
-                                type: string
-                                enum:
-                                  - update
-                              version:
-                                type: string
-                                description: The version which is available
-                              message:
-                                type: string
-                                description: Message to show to the user
-                              message2:
-                                description: Additional message to show to the user
-                                type: string
-                              link:
-                                description: Download URL
-                                type: string
-                              dismissed:
-                                type: boolean
-                                description: Whether the user has dismissed the notice for this version
-                            required:
-                              - type
-                              - version
-                              - message
-                              - dismissed
-                            additionalProperties: false
-                            description: A newer version is available
-                          - type: object
-                            properties:
-                              type:
-                                type: string
-                                enum:
-                                  - beta
-                                  - info
-                              message:
-                                type: string
-                                description: Message to show to the user
-                              message2:
-                                description: Additional message to show to the user
-                                type: string
-                              link:
-                                description: Download URL
-                                type: string
-                            required:
-                              - type
-                              - message
-                            additionalProperties: false
-                            description: 'A notice which is not about an available update. beta: this is a beta build. info: anything else, eg the version could not be checked'
-                      - type: 'null'
-                    description: The latest update message, or null if there is nothing to show
-                required:
-                  - info
-                additionalProperties: false
+                $ref: '#/components/schemas/UpdateInfoResponse'
         '400':
           description: Validation error
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Validation error
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: Internal server error
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Internal server error
+                $ref: '#/components/schemas/ErrorResponse'
   /update-info/dismiss:
     post:
       operationId: dismissUpdateInfo
@@ -1549,87 +731,13 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Validation error
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: Internal server error
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Internal server error
+                $ref: '#/components/schemas/ErrorResponse'
   /usage-statistics:
     get:
       operationId: getUsageStatistics
@@ -1649,87 +757,13 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Validation error
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           description: Internal server error
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
-                description: Internal server error
+                $ref: '#/components/schemas/ErrorResponse'
   /connected:
     get:
       operationId: getConnected
@@ -1791,43 +825,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
+                $ref: '#/components/schemas/ErrorResponse'
   /port:
     get:
       operationId: getPort
@@ -1876,43 +874,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  statusCode:
-                    type: integer
-                    minimum: -9007199254740991
-                    maximum: 9007199254740991
-                    description: HTTP status code
-                  code:
-                    description: Error code
-                    type: string
-                  error:
-                    type: string
-                    description: Error name
-                  message:
-                    type: string
-                    description: Error message
-                  details:
-                    description: Per-field validation errors
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        field:
-                          type: string
-                          description: Location of the invalid value, e.g. body.email
-                        message:
-                          type: string
-                          description: What is wrong with the value
-                      required:
-                        - field
-                        - message
-                      additionalProperties: false
-                required:
-                  - statusCode
-                  - error
-                  - message
-                additionalProperties: false
+                $ref: '#/components/schemas/ErrorResponse'
 servers:
   - url: /api
 tags: []

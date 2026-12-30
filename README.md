@@ -106,7 +106,7 @@ The default rest port is 9999
 - a POST request to `http://Satellite-IP:9999/api/config` with `{"host": "newhostip", "port": 16622}` will connect the satellite to that ip/hostname and port
 - a GET request to `http://Satellite-IP:9999/api/status` will return the connection status as json, including its encryption (see `encryption` in `openapi.yaml`)
 
-The full api is described in [openapi.yaml](./openapi.yaml), and can be browsed at `http://Satellite-IP:9999/docs`.
+The full api is described in [openapi.yaml](./openapi.yaml).
 
 ### Encryption
 

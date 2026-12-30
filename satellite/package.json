@@ -29,7 +29,7 @@
 		"node": "^24.13"
 	},
 	"dependencies": {
-		"@bitfocusas/api": "^2.1.0",
+		"@bitfocusas/api": "^2.2.0",
 		"@companion-app/satellite-protocol": "^0.4.0",
 		"@companion-surface/host": "^1.5.0",
 		"@fastify/static": "^11.0.0",
