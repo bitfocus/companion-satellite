@@ -47,7 +47,7 @@ export function ConfigFormElement({
 				form.handleSubmit().catch((e) => console.error(e))
 			}}
 		>
-			<div className="grid gap-3 grid-cols-4 mt-2">{children}</div>
+			<div className="grid gap-3 grid-cols-1 sm:grid-cols-4 mt-2">{children}</div>
 		</form>
 	)
 }
@@ -62,7 +62,7 @@ export function SaveRow({
 	isDirty: boolean
 }): JSX.Element {
 	return (
-		<div className="col-span-3 col-start-2 flex justify-start">
+		<div className="sm:col-span-3 sm:col-start-2 flex justify-start">
 			<Button type="submit" disabled={!canSubmit || !isDirty}>
 				{isSubmitting ? '...' : 'Save'}
 			</Button>
@@ -73,7 +73,7 @@ export function SaveRow({
 export function FormSection({ title, first }: { title: string; first?: boolean }): JSX.Element {
 	return (
 		<>
-			<SectionHeading title={title} className={cn('col-span-4 mb-0', !first && 'mt-6')} />
+			<SectionHeading title={title} className={cn('sm:col-span-4 mb-0', !first && 'mt-6')} />
 		</>
 	)
 }
@@ -93,12 +93,15 @@ export function FormRow({
 }): JSX.Element {
 	return (
 		<>
-			<Label className={cn('justify-self-end content-center', hidden && 'hidden')} htmlFor={htmlFor}>
+			<Label
+				className={cn('-mb-1.5 sm:mb-0 sm:justify-self-end sm:text-right content-center', hidden && 'hidden')}
+				htmlFor={htmlFor}
+			>
 				{label}
 			</Label>
-			<div className={cn('col-span-3', hidden && 'hidden')}>{children}</div>
+			<div className={cn('sm:col-span-3', hidden && 'hidden')}>{children}</div>
 			{hint && (
-				<div className={cn('col-span-3 col-start-2 -mt-3', hidden && 'hidden')}>
+				<div className={cn('sm:col-span-3 sm:col-start-2 -mt-3', hidden && 'hidden')}>
 					<p className="text-sm text-gray-500 p-1">{hint}</p>
 				</div>
 			)}

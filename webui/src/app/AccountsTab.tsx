@@ -296,21 +296,21 @@ function AddAccount({ isFirst }: { isFirst: boolean }): JSX.Element {
 		>
 			<SectionHeading title="Add Account" />
 			{create.error ? <ErrorState title="Couldn't add the account" error={create.error} /> : null}
-			<div className="grid gap-3 grid-cols-4">
-				<Label htmlFor="new-account-username" className="col-span-1">
+			<div className="grid gap-3 grid-cols-1 sm:grid-cols-4">
+				<Label htmlFor="new-account-username" className="-mb-1.5 sm:mb-0">
 					Username
 				</Label>
 				<Input
 					id="new-account-username"
-					className="col-span-3"
+					className="sm:col-span-3"
 					autoComplete="off"
 					value={username}
 					onChange={(e) => setUsername(e.target.value)}
 				/>
-				<Label htmlFor="new-account-password" className="col-span-1">
+				<Label htmlFor="new-account-password" className="-mb-1.5 sm:mb-0">
 					Password
 				</Label>
-				<div className="col-span-3 space-y-1">
+				<div className="sm:col-span-3 space-y-1">
 					<Input
 						id="new-account-password"
 						type="password"
@@ -320,10 +320,10 @@ function AddAccount({ isFirst }: { isFirst: boolean }): JSX.Element {
 					/>
 					<p className="text-xs text-muted-foreground">At least {PASSWORD_MIN_LENGTH} characters</p>
 				</div>
-				<Label htmlFor="new-account-confirm-password" className="col-span-1">
+				<Label htmlFor="new-account-confirm-password" className="-mb-1.5 sm:mb-0">
 					Confirm Password
 				</Label>
-				<div className="col-span-3 space-y-1">
+				<div className="sm:col-span-3 space-y-1">
 					<Input
 						id="new-account-confirm-password"
 						type="password"
@@ -333,14 +333,14 @@ function AddAccount({ isFirst }: { isFirst: boolean }): JSX.Element {
 					/>
 					<PasswordMismatch password={password} confirm={confirmPassword} />
 				</div>
-				<Label htmlFor="new-account-role" className="col-span-1">
+				<Label htmlFor="new-account-role" className="-mb-1.5 sm:mb-0">
 					Role
 				</Label>
-				<div className="col-span-3 space-y-1">
+				<div className="sm:col-span-3 space-y-1">
 					<RoleSelect id="new-account-role" value={isFirst ? 'admin' : role} onChange={setRole} disabled={isFirst} />
 					{isFirst ? <p className="text-xs text-muted-foreground">The first account must be an admin</p> : null}
 				</div>
-				<div className="col-span-3 col-start-2">
+				<div className="sm:col-span-3 sm:col-start-2">
 					<Button
 						type="submit"
 						disabled={

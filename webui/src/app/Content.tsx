@@ -19,6 +19,9 @@ const queryClient = new QueryClient()
 const TABS = ['connection', 'connected-surfaces', 'surface-plugins', 'security', 'settings', 'accounts', 'about']
 const DEFAULT_TAB = 'connection'
 
+// On a phone the tabs wrap into rows of four, as they don't fit on one line
+const TAB_TRIGGER_CLASS = 'h-8 basis-[calc(25%-2px)] sm:basis-auto sm:h-[calc(100%-1px)] sm:flex-auto'
+
 function getTabFromHash(): string {
 	const tab = window.location.hash.slice(1)
 	return TABS.includes(tab) ? tab : DEFAULT_TAB
@@ -67,28 +70,28 @@ function AppTabs({ hasPageHeader }: { hasPageHeader: boolean }): JSX.Element {
 					<MyErrorBoundary>
 						<AuthNotice />
 					</MyErrorBoundary>
-					<TabsList className="flex-col sm:flex-row h-auto sm:h-9 w-full">
-						<TabsTrigger className="w-full sm:w-auto sm:flex-auto" value="connection">
+					<TabsList className="flex-wrap group-data-horizontal/tabs:h-auto sm:flex-nowrap sm:group-data-horizontal/tabs:h-9 w-full">
+						<TabsTrigger className={TAB_TRIGGER_CLASS} value="connection">
 							Connection
 						</TabsTrigger>
-						<TabsTrigger className="w-full sm:w-auto sm:flex-auto" value="connected-surfaces">
+						<TabsTrigger className={TAB_TRIGGER_CLASS} value="connected-surfaces">
 							Surfaces
 						</TabsTrigger>
-						<TabsTrigger className="w-full sm:w-auto sm:flex-auto" value="surface-plugins">
+						<TabsTrigger className={TAB_TRIGGER_CLASS} value="surface-plugins">
 							Plugins
 						</TabsTrigger>
-						<TabsTrigger className="w-full sm:w-auto sm:flex-auto" value="security">
+						<TabsTrigger className={TAB_TRIGGER_CLASS} value="security">
 							Security
 						</TabsTrigger>
 						{canEdit ? (
-							<TabsTrigger className="w-full sm:w-auto sm:flex-auto" value="accounts">
+							<TabsTrigger className={TAB_TRIGGER_CLASS} value="accounts">
 								Accounts
 							</TabsTrigger>
 						) : null}
-						<TabsTrigger className="w-full sm:w-auto sm:flex-auto" value="settings">
+						<TabsTrigger className={TAB_TRIGGER_CLASS} value="settings">
 							Settings
 						</TabsTrigger>
-						<TabsTrigger className="w-full sm:w-auto sm:flex-auto" value="about">
+						<TabsTrigger className={TAB_TRIGGER_CLASS} value="about">
 							About
 						</TabsTrigger>
 					</TabsList>
