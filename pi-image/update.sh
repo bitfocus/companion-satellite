@@ -100,6 +100,8 @@ fi
 if [ -d "/etc/udev/rules.d/" ]; then
 	cp satellite/assets/linux/50-satellite.rules /etc/udev/rules.d/
 	udevadm control --reload-rules || true
+	# apply the new rules to devices that are already connected, so they don't need replugging
+	udevadm trigger --action=change --subsystem-match=hidraw --subsystem-match=input || true
 fi
 
 # update startup script
