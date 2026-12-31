@@ -235,9 +235,14 @@ export class SurfaceManager {
 					monitor.on('stderr', (data: Buffer) =>
 						manager.#logger.warn(`[${pluginId}] stderr: ${data.toString().trim()}`),
 					)
+					monitor.on('warn', (err: Error) => manager.#logger.warn(`[${pluginId}] monitor warning: ${err}`))
 					monitor.on('crash', () => manager.#logger.error(`[${pluginId}] process crashed`))
+					let lastExit = 'unknown reason'
+					monitor.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
+						lastExit = signal ? `signal ${signal}` : `code ${code}`
+					})
 					monitor.on('sleep', () => {
-						manager.#logger.warn(`[${pluginId}] process exited, restarting`)
+						manager.#logger.warn(`[${pluginId}] process exited with ${lastExit}, restarting`)
 						// Mark as not initialized until the respawned process completes init().
 						const entry = manager.#plugins.get(pluginId)
 						if (entry) entry.initialized = false
