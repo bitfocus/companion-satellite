@@ -172,13 +172,13 @@ function ConnectionConfigContent({ config }: { config: ApiConfigData }): JSX.Ele
 							</>
 						}
 					>
-						<div className="flex gap-2">
+						<div className="flex flex-wrap gap-2">
 							<Input
 								type="text"
 								id={field.name}
 								name={field.name}
 								placeholder="Not pinned"
-								className="font-mono text-xs"
+								className="font-mono text-xs basis-full sm:basis-0 flex-1"
 								value={field.state.value ?? ''}
 								onBlur={field.handleBlur}
 								onChange={(e) => field.handleChange(e.target.value || null)}

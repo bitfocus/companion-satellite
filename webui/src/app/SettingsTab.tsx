@@ -124,7 +124,7 @@ function SettingsContent({ config }: { config: ApiConfigData }): JSX.Element {
 					</FormRow>
 				)}
 			/>
-			<div className="col-span-3 col-start-2 -mt-2">
+			<div className="sm:col-span-3 sm:col-start-2 -mt-2">
 				<UsageStatisticsPreview />
 			</div>
 

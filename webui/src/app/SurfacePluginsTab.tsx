@@ -82,7 +82,7 @@ function SurfacePluginsConfig({
 				form.handleSubmit().catch((e) => console.error(e))
 			}}
 		>
-			<div className="grid gap-3 grid-cols-5 mt-2">
+			<div className="grid gap-3 grid-cols-[1fr_auto] sm:grid-cols-5 mt-2">
 				{plugins.map((plugin) => (
 					<form.Field
 						key={plugin.pluginId}
@@ -90,13 +90,13 @@ function SurfacePluginsConfig({
 						children={(field) => (
 							<>
 								<Label
-									className="justify-self-end content-center col-span-2"
+									className="content-center sm:justify-self-end sm:text-right sm:col-span-2"
 									htmlFor={field.name}
 									title={`v${plugin.version}`}
 								>
 									{plugin.pluginName}
 								</Label>
-								<div className="col-span-3 content-center">
+								<div className="sm:col-span-3 content-center">
 									<Switch
 										id={field.name}
 										name={field.name}
@@ -106,7 +106,7 @@ function SurfacePluginsConfig({
 									/>
 								</div>
 								{plugin.pluginComment && (
-									<div className="col-span-3 col-start-3 -mt-3">
+									<div className="col-span-2 sm:col-span-3 sm:col-start-3 -mt-3">
 										<p className="text-sm text-gray-500 p-1">
 											{plugin.pluginComment.map((line, i) => (
 												<React.Fragment key={i}>
@@ -125,7 +125,7 @@ function SurfacePluginsConfig({
 				<form.Subscribe
 					selector={(state) => [state.canSubmit, state.isSubmitting, state.isDirty]}
 					children={([canSubmit, isSubmitting, isDirty]) => (
-						<div className="col-span-3 col-start-3 flex justify-start">
+						<div className="col-span-2 sm:col-span-3 sm:col-start-3 flex justify-start">
 							<Button type="submit" disabled={!canSubmit || !isDirty}>
 								{isSubmitting ? '...' : 'Save'}
 							</Button>
