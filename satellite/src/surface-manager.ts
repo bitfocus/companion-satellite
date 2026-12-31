@@ -78,8 +78,10 @@ export class SurfaceManager {
 
 	#enabledPluginsConfig: ApiSurfacePluginsEnabled = {}
 
-	#supportsNonSquareButtons: boolean = false
-	#supportsLeds: boolean = false
+	// Modules are started before connecting, so assume what current Companion versions support. A change on connect
+	// restarts every module, so this way that only happens for older Companion versions
+	#supportsNonSquareButtons: boolean = true
+	#supportsLeds: boolean = true
 
 	#statusString: string
 	#scanIsRunning = false
