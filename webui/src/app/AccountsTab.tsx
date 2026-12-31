@@ -1,3 +1,4 @@
+import { cn } from '@/lib/utils'
 import { JSX, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ShieldAlert } from 'lucide-react'
@@ -34,15 +35,17 @@ function RoleSelect({
 	value,
 	onChange,
 	disabled,
+	className,
 }: {
 	id?: string
 	value: Role
 	onChange: (role: Role) => void
 	disabled?: boolean
+	className?: string
 }): JSX.Element {
 	return (
 		<Select value={value} items={ROLE_ITEMS} onValueChange={(role) => onChange(role as Role)} disabled={disabled}>
-			<SelectTrigger id={id} className="w-36">
+			<SelectTrigger id={id} className={cn('w-36', className)}>
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent>
@@ -163,8 +166,8 @@ function AccountRow({
 
 	return (
 		<li className="space-y-2 px-3 py-2.5">
-			<div className="flex flex-wrap items-center gap-3">
-				<div className="min-w-0 flex-1">
+			<div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+				<div className="min-w-0 sm:flex-1">
 					<p className="font-medium break-all">
 						{account.username}
 						{isSelf ? <span className="text-muted-foreground font-normal"> (you)</span> : null}
@@ -179,45 +182,49 @@ function AccountRow({
 						</p>
 					) : null}
 				</div>
-				<RoleSelect
-					value={account.role}
-					disabled={fromFile || isLastAdmin || busy}
-					onChange={(role) => {
-						if (role !== account.role) update.mutate({ role })
-					}}
-				/>
-				{!fromFile ? (
-					<>
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							disabled={busy}
-							onClick={() => {
-								setNewPassword(newPassword === null ? '' : null)
-								setConfirmPassword('')
-							}}
-						>
-							Change password
-						</Button>
-						<Button
-							type="button"
-							variant="destructive"
-							size="sm"
-							disabled={busy || (isLastAdmin && !isOnlyAccount)}
-							onClick={() => {
-								if (window.confirm(`Delete the account "${account.username}"?`)) remove.mutate()
-							}}
-						>
-							Delete
-						</Button>
-					</>
-				) : null}
+				{/* On a phone the controls go below the name, with the role filling the width above the buttons */}
+				<div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+					<RoleSelect
+						className="col-span-2 w-full sm:w-36"
+						value={account.role}
+						disabled={fromFile || isLastAdmin || busy}
+						onChange={(role) => {
+							if (role !== account.role) update.mutate({ role })
+						}}
+					/>
+					{!fromFile ? (
+						<>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								disabled={busy}
+								onClick={() => {
+									setNewPassword(newPassword === null ? '' : null)
+									setConfirmPassword('')
+								}}
+							>
+								Change password
+							</Button>
+							<Button
+								type="button"
+								variant="destructive"
+								size="sm"
+								disabled={busy || (isLastAdmin && !isOnlyAccount)}
+								onClick={() => {
+									if (window.confirm(`Delete the account "${account.username}"?`)) remove.mutate()
+								}}
+							>
+								Delete
+							</Button>
+						</>
+					) : null}
+				</div>
 			</div>
 
 			{newPassword !== null ? (
 				<form
-					className="flex flex-wrap items-start gap-3"
+					className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start"
 					onSubmit={(e) => {
 						e.preventDefault()
 						update.mutate({ password: newPassword })
@@ -228,18 +235,17 @@ function AccountRow({
 						autoComplete="new-password"
 						aria-label={`New password for ${account.username}`}
 						placeholder="New password"
-						className="max-w-xs"
+						className="sm:w-64"
 						autoFocus
 						value={newPassword}
 						onChange={(e) => setNewPassword(e.target.value)}
 					/>
-					<div className="space-y-1">
+					<div className="space-y-1 sm:w-64">
 						<Input
 							type="password"
 							autoComplete="new-password"
 							aria-label={`Confirm the new password for ${account.username}`}
 							placeholder="Confirm new password"
-							className="max-w-xs"
 							value={confirmPassword}
 							onChange={(e) => setConfirmPassword(e.target.value)}
 						/>
@@ -248,6 +254,7 @@ function AccountRow({
 					<Button
 						type="submit"
 						size="sm"
+						className="self-start"
 						disabled={busy || newPassword.length < PASSWORD_MIN_LENGTH || confirmPassword !== newPassword}
 					>
 						Save password

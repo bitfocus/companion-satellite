@@ -53,7 +53,7 @@ function LoginForm(): JSX.Element {
 
 	return (
 		<form
-			className="mx-auto max-w-sm space-y-4 py-6"
+			className="mx-auto my-auto w-full max-w-sm space-y-4 px-6 py-6"
 			onSubmit={(e) => {
 				e.preventDefault()
 				login.mutate()
