@@ -5,6 +5,8 @@ import { assertNever } from './lib.js'
 export type Logger = pino.Logger
 
 export const logger = pino({
+	// The level must be set on the logger too: the transport's level alone doesn't stop pino dropping debug lines
+	level: process.env.LOG_LEVEL || 'debug',
 	transport: {
 		target: 'pino-pretty',
 		options: {
