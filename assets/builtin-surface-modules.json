@@ -30,9 +30,9 @@
 		"tarSha": "69ebe5e898ca1111e0a8904d30bf7f22eaf64a46005c0087ad4c287801d22ca9"
 	},
 	"mirabox-stream-dock": {
-		"version": "v1.3.0",
-		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/mirabox-stream-dock/v1.3.0-fbb174f49016-ec2b26ff11d4/mirabox-stream-dock-v1.3.0.tgz",
-		"tarSha": "ec2b26ff11d4ef1f591c6ca80cbf57ed74078d34f15be4e9feab115c8e332a09"
+		"version": "v1.4.0",
+		"tarUrl": "https://developer-module-builds.s4.bitfocus.io/surface/mirabox-stream-dock/v1.4.0-47b88cec5c1b-3bacfa11ed4d/mirabox-stream-dock-v1.4.0.tgz",
+		"tarSha": "3bacfa11ed4d8dc6c09444c7766704d526bb4bbbb9d42f76d6f80ce11ef27e64"
 	},
 	"vec-footpedal": {
 		"version": "v1.0.2",
