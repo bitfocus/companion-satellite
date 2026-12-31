@@ -15,9 +15,6 @@ if (process.platform === 'win32') {
 const gunzipP = promisify(gunzip)
 
 const builtinSurfacesManifestPath = path.join(import.meta.dirname, '../assets/builtin-surface-modules.json')
-const builtinSurfacesManifestStr = await fs.readFile(builtinSurfacesManifestPath, 'utf8')
-const builtinSurfacesManifestChecksum = crypto.createHash('sha256').update(builtinSurfacesManifestStr).digest('hex')
-const builtinSurfacesManifestJson = JSON.parse(builtinSurfacesManifestStr)
 
 const cacheRoot = path.join(import.meta.dirname, '../.cache')
 const cacheDir = path.join(cacheRoot, 'builtin-surfaces')
@@ -25,6 +22,11 @@ const cacheDir = path.join(cacheRoot, 'builtin-surfaces')
 const cacheChecksumPath = path.join(cacheRoot, 'builtin-surfaces-checksum.txt')
 
 export async function fetchBuiltinSurfaceModules(): Promise<string> {
+	// Read the manifest on each call, as the update script rewrites it before fetching
+	const builtinSurfacesManifestStr = await fs.readFile(builtinSurfacesManifestPath, 'utf8')
+	const builtinSurfacesManifestChecksum = crypto.createHash('sha256').update(builtinSurfacesManifestStr).digest('hex')
+	const builtinSurfacesManifestJson = JSON.parse(builtinSurfacesManifestStr)
+
 	await fs.mkdirp(cacheDir)
 
 	const existingChecksum = (await fs.pathExists(cacheChecksumPath))

@@ -115,13 +115,10 @@ const cacheDir = await fetchBuiltinSurfaceModules()
 const udevRules: UdevRuleDefinition[] = []
 for (const moduleId of Object.keys(existingModules)) {
 	const manifestPath = path.join(cacheDir, moduleId, 'companion', 'manifest.json')
-	try {
-		const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'))
-		for (const usbId of manifest.usbIds ?? []) {
-			udevRules.push({ vendorId: usbId.vendorId, productIds: usbId.productIds })
-		}
-	} catch {
-		console.warn(`Could not read manifest for ${moduleId}, skipping udev rules`)
+	// Fail rather than skip: a missing manifest would silently drop devices from the rules
+	const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'))
+	for (const usbId of manifest.usbIds ?? []) {
+		udevRules.push({ vendorId: usbId.vendorId, productIds: usbId.productIds })
 	}
 }
 
