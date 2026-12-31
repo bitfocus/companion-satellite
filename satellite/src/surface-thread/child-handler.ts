@@ -160,8 +160,13 @@ export class ChildHandler {
 		this.#ipcWrapper = new IpcWrapper(
 			handlers,
 			(msg) => {
-				if (monitor.child) {
-					monitor.child.send(msg)
+				const child = monitor.child
+				if (child?.connected) {
+					// Without a callback a failed send emits 'error' on the child, which the monitor treats as fatal and
+					// stops respawning it. That happens whenever something is sent while the child is exiting.
+					child.send(msg, (err) => {
+						if (err) this.#logger.debug(`Failed to send to child: ${err}`)
+					})
 				} else {
 					this.#logger.debug(`Child not running, unable to send: ${JSON.stringify(msg)}`)
 				}
