@@ -120,20 +120,20 @@ export class ChildHandler {
 			'log-message': async (msg: LogMessageMessage) => {
 				switch (msg.level) {
 					case 'debug':
-						this.#logger.debug({ name: msg.source }, msg.message)
+						this.#logger.debug({ name: `${info.pluginId}/${msg.source}` }, msg.message)
 						break
 					case 'info':
-						this.#logger.info({ name: msg.source }, msg.message)
+						this.#logger.info({ name: `${info.pluginId}/${msg.source}` }, msg.message)
 						break
 					case 'warn':
-						this.#logger.warn({ name: msg.source }, msg.message)
+						this.#logger.warn({ name: `${info.pluginId}/${msg.source}` }, msg.message)
 						break
 					case 'error':
-						this.#logger.error({ name: msg.source }, msg.message)
+						this.#logger.error({ name: `${info.pluginId}/${msg.source}` }, msg.message)
 						break
 					default:
 						assertNever(msg.level)
-						this.#logger.info({ name: msg.source }, msg.message)
+						this.#logger.info({ name: `${info.pluginId}/${msg.source}` }, msg.message)
 						break
 				}
 			},

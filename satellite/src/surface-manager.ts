@@ -217,6 +217,7 @@ export class SurfaceManager {
 							handler
 								.init(manager.#supportsNonSquareButtons, manager.#supportsLeds)
 								.then(() => {
+									manager.#logger.info(`[${pluginId}] initialized`)
 									const entry = manager.#plugins.get(pluginId)
 									if (entry) entry.initialized = true
 									manager.scanForSurfaces()
@@ -691,6 +692,7 @@ export class SurfaceManager {
 		void Promise.allSettled([
 			HID.devicesAsync()
 				.then(async (devices) => {
+					this.#logger.debug(`HID scan found ${devices.length} devices`)
 					await Promise.allSettled(
 						this.#plugins.entries().map(async ([pluginId, entry]) => {
 							try {
@@ -700,6 +702,9 @@ export class SurfaceManager {
 									(d) => d.path && entry.handler.isRelevantHidDevice(d.vendorId, d.productId),
 								)
 								if (relevant.length === 0) return
+								this.#logger.debug(
+									`[${pluginId}] checking ${relevant.length} HID devices: ${relevant.map((d) => `${d.vendorId.toString(16)}:${d.productId.toString(16)} ${d.path}`).join(', ')}`,
+								)
 
 								const hidDevices: HIDDevice[] = relevant.map(
 									(device) =>
@@ -723,6 +728,9 @@ export class SurfaceManager {
 								)
 
 								const results = await entry.handler.checkHidDevices(hidDevices)
+								this.#logger.debug(
+									`[${pluginId}] accepted ${results.length} of ${hidDevices.length} HID devices`,
+								)
 								for (const info of results) {
 									const hid = hidDevices.find((d) => d.path === info.devicePath)
 									if (!hid) {
@@ -749,6 +757,8 @@ export class SurfaceManager {
 					if (!entry.initialized) return
 
 					const surfaceInfos = await entry.handler.scanForDevices()
+					if (surfaceInfos.length > 0)
+						this.#logger.debug(`[${pluginId}] scan found ${surfaceInfos.length} devices`)
 					for (const surfaceInfo of surfaceInfos) {
 						this.#tryAddSurfaceFromPlugin(entry.handler, surfaceInfo, { type: 'scan' })
 					}
