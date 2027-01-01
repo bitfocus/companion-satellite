@@ -2,6 +2,33 @@
 
 All notable changes to this project will be documented in this file. See [Convential Commits](https://www.conventionalcommits.org/en/v1.0.0/#specification) for commit guidelines.
 
+## [3.11.0](https://github.com/bitfocus/companion-satellite/compare/v3.10.0...v3.11.0) (2027-01-01)
+
+
+### Features
+
+* encrypt the connection to Companion (Satellite API 1.18.0) ([#412](https://github.com/bitfocus/companion-satellite/issues/412)) ([d079b58](https://github.com/bitfocus/companion-satellite/commit/d079b584e442bd4bd3d0fb4069c9b7aa1cbf2901))
+* logins for the web ui and http api ([#418](https://github.com/bitfocus/companion-satellite/issues/418)) ([991fa11](https://github.com/bitfocus/companion-satellite/commit/991fa117992c78c7f0d18c12807fc10e316ea4e4))
+* report encryption, login and bitmap cache usage in usage statistics ([#419](https://github.com/bitfocus/companion-satellite/issues/419)) ([a9ce826](https://github.com/bitfocus/companion-satellite/commit/a9ce826bfee4b3abd8b4a9dc3714cff905e2a3f7))
+* serve the http api with @bitfocusas/api, with a generated openapi spec ([#414](https://github.com/bitfocus/companion-satellite/issues/414)) ([f22978b](https://github.com/bitfocus/companion-satellite/commit/f22978bf0a2b488f456bf13cf94f36b48f3de9bc))
+* show the names surfaces are given in Companion ([#420](https://github.com/bitfocus/companion-satellite/issues/420)) ([93b9e1f](https://github.com/bitfocus/companion-satellite/commit/93b9e1f81bc4b57e9316c3bdbcc5aa7f1ad8a84f))
+* update mirabox-stream-dock surface modules ([#421](https://github.com/bitfocus/companion-satellite/issues/421)) ([0ba704d](https://github.com/bitfocus/companion-satellite/commit/0ba704de9c22ad78a7048fd2d7ab3b024b20ffe7))
+
+
+### Bug Fixes
+
+* assume current Companion capabilities so modules aren't restarted on every connect ([8bd7fec](https://github.com/bitfocus/companion-satellite/commit/8bd7fec2ea79a2dcba56fd553de99d6bedd027b7))
+* **build:** sign NSIS installer plugins so Smart App Control allows the installer ([484e820](https://github.com/bitfocus/companion-satellite/commit/484e820797bb862f964a4c4ad92720fc1d4ac320))
+* debug logs were being dropped ([7ebbbdd](https://github.com/bitfocus/companion-satellite/commit/7ebbbdd804c6e0af235164e9552a1f3a7b80683d))
+* generate udev rules from the updated surface module versions ([d33eb91](https://github.com/bitfocus/companion-satellite/commit/d33eb9130b1b41a59dcd92f27f9749cdac532e9e))
+* label surface module logs with their plugin, and log surface scanning ([84c0d80](https://github.com/bitfocus/companion-satellite/commit/84c0d80ef1251622485b6f1e81b46a693543452c))
+* lay out the accounts list and login form for phones ([ca47d4a](https://github.com/bitfocus/companion-satellite/commit/ca47d4a89134553f6d5a86e385b33bf16b881b4e))
+* log why a surface module process exited before restarting it ([bcd675f](https://github.com/bitfocus/companion-satellite/commit/bcd675fbbf3059b7de98de4870172b2c231b3475))
+* make the web interface usable on phones ([#422](https://github.com/bitfocus/companion-satellite/issues/422)) ([baed7d6](https://github.com/bitfocus/companion-satellite/commit/baed7d6c703ed98a3871b5b14ed6c774ee4f59f4))
+* move installation name from the security tab to settings ([54646a3](https://github.com/bitfocus/companion-satellite/commit/54646a3f8ba01be02a9831f7ad84ae9feb29ded0))
+* security hardening of the http api, desktop app and SatellitePi ([#413](https://github.com/bitfocus/companion-satellite/issues/413)) ([af98687](https://github.com/bitfocus/companion-satellite/commit/af986874c37661c36591b81299480338640e04c7))
+* surface modules could stop permanently when restarted after Companion's capabilities changed ([24aa6a7](https://github.com/bitfocus/companion-satellite/commit/24aa6a70b845f15f1756dedaf44f1d0e7d18843f))
+
 ## [3.10.0](https://github.com/bitfocus/companion-satellite/compare/v3.9.1...v3.10.0) (2026-12-27)
 
 
